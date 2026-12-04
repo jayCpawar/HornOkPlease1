@@ -1,0 +1,19 @@
+{
+  "name": "KalyanRush.Presentation",
+  "rootNamespace": "KalyanRush.Presentation",
+  "references": [
+    "KalyanRush.Core",
+    "KalyanRush.Simulation",
+    "Unity.InputSystem",
+    "Unity.TextMeshPro"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c97c0b400deca9b4eb2d72c8b3b3aeca, type: 3}
+  m_Name: Scooty_Commuter125
+  m_EditorClassIdentifier: KalyanRush.Simulation::KalyanRush.Simulation.ScootyStatsSO
+  _topSpeedKmh: 95
+  _acceleration: 22
+  _brakeForce: 38
+  _reverseSpeed: 18
+  _turnRateDeg: 115
+  _driftTurnMultiplier: 1.45
+  _driftSlipFactor: 0.35
+  _boostMultiplier: 1.38
+  _boostDuration: 2.2
+  _boostDrainRate: 0.45
+  _hoverHeight: 0.45
+  _suspensionStiffness: 140
+  _suspensionDamping: 18
+  _maxLeanAngle: 28

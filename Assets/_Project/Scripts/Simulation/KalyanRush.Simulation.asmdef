@@ -1,0 +1,17 @@
+{
+  "name": "KalyanRush.Simulation",
+  "rootNamespace": "KalyanRush.Simulation",
+  "references": [
+    "KalyanRush.Core",
+    "Unity.Splines"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

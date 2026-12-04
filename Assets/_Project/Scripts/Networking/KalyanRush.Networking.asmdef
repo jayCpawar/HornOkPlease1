@@ -1,0 +1,17 @@
+{
+  "name": "KalyanRush.Networking",
+  "rootNamespace": "KalyanRush.Networking",
+  "references": [
+    "KalyanRush.Core",
+    "KalyanRush.Simulation"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
