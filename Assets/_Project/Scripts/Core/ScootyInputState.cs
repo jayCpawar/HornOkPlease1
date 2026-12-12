@@ -1,21 +1,31 @@
 namespace KalyanRush.Core
 {
     /// <summary>
-    /// Immutable per-tick racer control state shared across Local, AI, and Remote input providers.
+    /// Immutable per-tick decoupled racer control state shared across Touch, Keyboard, Gamepad, AI, and Remote inputs.
     /// </summary>
     public readonly struct ScootyInputState
     {
-        public readonly float Throttle;     // -1 to 1
-        public readonly float Steer;        // -1 to 1
-        public readonly bool IsDrifting;
-        public readonly bool BoostPressed;
+        public readonly float Steer;      // -1 (Left) to 1 (Right)
+        public readonly float Throttle;   //  0 to 1 (Forward)
+        public readonly bool Brake;
+        public readonly bool Reverse;
+        public readonly bool Drift;
+        public readonly bool Boost;
 
-        public ScootyInputState(float throttle, float steer, bool isDrifting, bool boostPressed)
+        public ScootyInputState(
+            float steer,
+            float throttle,
+            bool brake,
+            bool reverse,
+            bool drift,
+            bool boost)
         {
-            Throttle = throttle;
             Steer = steer;
-            IsDrifting = isDrifting;
-            BoostPressed = boostPressed;
+            Throttle = throttle;
+            Brake = brake;
+            Reverse = reverse;
+            Drift = drift;
+            Boost = boost;
         }
     }
 }

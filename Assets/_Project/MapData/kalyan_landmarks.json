@@ -1,0 +1,24 @@
+{
+  "landmarks": [
+    { "name": "DURGADI FORT", "lat": 19.24530, "lon": 73.11868, "type": "Fort", "floors": 2, "facadeHex": "#585552", "signHex": "#F97316" },
+    { "name": "CHHATRAPATI SHIVAJI MAHARAJ STATUE", "lat": 0.0, "lon": 0.0, "type": "StatuePedestal", "floors": 2, "facadeHex": "#585552", "signHex": "#F97316" },
+    { "name": "LAL CHOWKI", "lat": 0.0, "lon": 0.0, "type": "JunctionArch", "floors": 1, "facadeHex": "#C46D53", "signHex": "#EAB308" },
+    { "name": "NAMASKAR MANDAL GROUND", "lat": 19.24611, "lon": 73.12444, "type": "OpenGround", "floors": 1, "facadeHex": "#4F7942", "signHex": "#F97316" },
+    { "name": "KALYAN JEWELLERS", "lat": 0.0, "lon": 0.0, "type": "Showroom", "floors": 3, "facadeHex": "#1F1F23", "signHex": "#D4AF37" },
+    { "name": "SAKORI", "lat": 0.0, "lon": 0.0, "type": "Showroom", "floors": 3, "facadeHex": "#EAE0CC", "signHex": "#9B1B30" },
+    { "name": "SUN SOMAN SQUARE", "lat": 0.0, "lon": 0.0, "type": "Tower", "floors": 8, "facadeHex": "#EAE0CC", "signHex": "#1C4E80" },
+    { "name": "SAHAJANAND CHOWK (AHILYABAI CHOWK)", "lat": 0.0, "lon": 0.0, "type": "ChowkMonument", "floors": 2, "facadeHex": "#D9A95B", "signHex": "#F97316" },
+    { "name": "RAMDEV HOTEL", "lat": 0.0, "lon": 0.0, "type": "Hotel", "floors": 4, "facadeHex": "#EAE0CC", "signHex": "#C92A2A" },
+    { "name": "CHINTAMAN JEWELLERS", "lat": 0.0, "lon": 0.0, "type": "Showroom", "floors": 3, "facadeHex": "#EAE0CC", "signHex": "#C92A2A" },
+    { "name": "NEW KRISHNA BUILDING", "lat": 0.0, "lon": 0.0, "type": "CommercialBlock", "floors": 4, "facadeHex": "#D9A95B", "signHex": "#1C4E80" },
+    { "name": "SHIVAJI MAHARAJ CHOWK CLOCK TOWER", "lat": 19.23882, "lon": 73.12827, "type": "ClockTower", "floors": 4, "facadeHex": "#EAE0CC", "signHex": "#C92A2A" },
+    { "name": "GURUDEV HOTEL", "lat": 19.23889, "lon": 73.12778, "type": "Hotel", "floors": 4, "facadeHex": "#E6D3B3", "signHex": "#1C4E80" },
+    { "name": "K. C. GANDHI SCHOOL", "lat": 0.0, "lon": 0.0, "type": "SchoolCompound", "floors": 4, "facadeHex": "#E6D3B3", "signHex": "#1C4E80" },
+    { "name": "D-MART", "lat": 0.0, "lon": 0.0, "type": "DMart", "floors": 3, "facadeHex": "#F4F4F0", "signHex": "#1E6B3A" },
+    { "name": "BAILBAZAR CHOWK STATUE", "lat": 0.0, "lon": 0.0, "type": "StatuePedestal", "floors": 2, "facadeHex": "#585552", "signHex": "#F97316" },
+    { "name": "SARVODAY MALL", "lat": 19.23477, "lon": 73.12243, "type": "Mall", "floors": 5, "facadeHex": "#8AAEC2", "signHex": "#1C4E80" },
+    { "name": "ARICIA ALTIS", "lat": 0.0, "lon": 0.0, "type": "TwinTower", "floors": 17, "facadeHex": "#EAE0CC", "signHex": "#1E6B3A" },
+    { "name": "APMC MARKET KALYAN", "lat": 0.0, "lon": 0.0, "type": "MarketGate", "floors": 2, "facadeHex": "#3D5A73", "signHex": "#1E6B3A" },
+    { "name": "PATRI POOL", "lat": 19.22944, "lon": 73.11778, "type": "BridgeArch", "floors": 3, "facadeHex": "#7A8288", "signHex": "#EAB308" }
+  ]
+}

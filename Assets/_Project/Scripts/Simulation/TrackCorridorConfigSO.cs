@@ -1,0 +1,333 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace KalyanRush.Simulation
+{
+    /// <summary>
+    /// Control point along the normalized closed spline [0..1] defining asymmetric carriageway widths,
+    /// center divider dimensions (0 = open chowk/crossing), and flyover elevation.
+    /// </summary>
+    [Serializable]
+    public struct RoadProfileNode
+    {
+        [Range(0f, 1f)] public float NormalizedT;
+        [Min(3.0f)] public float LeftCarriagewayWidth;
+        [Min(3.0f)] public float RightCarriagewayWidth;
+        [Min(0f)] public float DividerWidth;
+        [Min(0f)] public float DividerHeight;
+        [Min(0f)] public float ElevationMeters;
+        public bool IsFlyover;
+
+        public RoadProfileNode(
+            float normalizedT,
+            float leftCarriagewayWidth = 8.5f,
+            float rightCarriagewayWidth = 8.5f,
+            float dividerWidth = 0.5f,
+            float dividerHeight = 0.35f,
+            float elevationMeters = 0f,
+            bool isFlyover = false)
+        {
+            NormalizedT = Mathf.Clamp01(normalizedT);
+            LeftCarriagewayWidth = Mathf.Max(3.0f, leftCarriagewayWidth);
+            RightCarriagewayWidth = Mathf.Max(3.0f, rightCarriagewayWidth);
+            DividerWidth = Mathf.Max(0f, dividerWidth);
+            DividerHeight = DividerWidth <= 0.05f ? 0f : Mathf.Max(0f, dividerHeight);
+            ElevationMeters = Mathf.Max(0f, elevationMeters);
+            IsFlyover = isFlyover;
+        }
+
+        public float TotalWidth => LeftCarriagewayWidth + DividerWidth + RightCarriagewayWidth;
+    }
+
+    /// <summary>
+    /// Normalized spline corridor profile for the 4+ km real-data Kalyan West loop:
+    /// maps normalized loop progress t in [0..1] to variable 4-lane carriageway widths,
+    /// center divider widths/heights, open chowk gaps, flyover elevation, and sector IDs.
+    /// </summary>
+    [CreateAssetMenu(fileName = "TrackCorridorConfig", menuName = "Kalyan Rush/Track Corridor Config", order = 13)]
+    public sealed class TrackCorridorConfigSO : ScriptableObject
+    {
+        public const double DefaultOriginLatitude = 19.2467168;
+        public const double DefaultOriginLongitude = 73.1201399;
+
+        [Header("GPS Origin & 1:1 OSM Scale")]
+        public double OriginLatitude = DefaultOriginLatitude;
+        public double OriginLongitude = DefaultOriginLongitude;
+        [Min(0.1f)]
+        public float TrackScale = 1.0f;
+
+        [Header("Variable 4-Lane Profile Nodes (t in [0..1])")]
+        public List<RoadProfileNode> Nodes = new List<RoadProfileNode>();
+
+        [Header("Legacy Sector Boundaries & Fallback Parameters")]
+        [Range(0f, 1f)] public float Sector1EndT = 0.34f;
+        [Range(0f, 1f)] public float NarrowStartT = 0.39f;
+        [Range(0f, 1f)] public float NarrowEndT = 0.60f;
+        [Range(0f, 1f)] public float Sector2EndT = 0.63f;
+        [Range(0f, 1f)] public float FlyoverEndT = 0.96f;
+
+        public float Sector1WidthMeters = 21.5f;
+        public float Sector2NarrowWidthMeters = 14.5f;
+        public float FlyoverApproachWidthMeters = 18.0f;
+
+        [Header("Flyover Elevation Profile (Fallback)")]
+        [Range(0f, 1f)] public float FlyoverClimbStartT = 0.66f;
+        [Range(0f, 1f)] public float FlyoverDeckStartT = 0.73f;
+        [Range(0f, 1f)] public float FlyoverDeckEndT = 0.88f;
+        [Range(0f, 1f)] public float FlyoverDescentEndT = 0.95f;
+        public float FlyoverElevationMeters = 8.5f;
+        public float PierSpacingMeters = 25.0f;
+
+        [Header("Corridor & Checkpoints")]
+        public float CorridorRadiusMeters = 65.0f;
+        public float SidewalkMarginMeters = 2.8f;
+        [Min(4)] public int CheckpointCount = 20;
+
+        private void Reset()
+        {
+            ResetToDefaultKalyanCorridor();
+        }
+
+        private void OnValidate()
+        {
+            if (Nodes != null && Nodes.Count > 0)
+            {
+                SortAndSanitizeNodes();
+            }
+        }
+
+        public void ResetToDefaultKalyanCorridor()
+        {
+            OriginLatitude = DefaultOriginLatitude;
+            OriginLongitude = DefaultOriginLongitude;
+            TrackScale = 1.0f;
+
+            Sector1EndT = 0.34f;
+            NarrowStartT = 0.39f;
+            NarrowEndT = 0.60f;
+            Sector2EndT = 0.63f;
+            FlyoverEndT = 0.96f;
+
+            Sector1WidthMeters = 21.5f;
+            Sector2NarrowWidthMeters = 14.5f;
+            FlyoverApproachWidthMeters = 18.0f;
+
+            FlyoverClimbStartT = 0.66f;
+            FlyoverDeckStartT = 0.73f;
+            FlyoverDeckEndT = 0.88f;
+            FlyoverDescentEndT = 0.95f;
+            FlyoverElevationMeters = 8.5f;
+            PierSpacingMeters = 25.0f;
+
+            CorridorRadiusMeters = 65.0f;
+            SidewalkMarginMeters = 2.8f;
+            CheckpointCount = 20;
+
+            PopulateDefaultKalyanNodes();
+        }
+
+        public void PopulateDefaultKalyanNodes()
+        {
+            if (Nodes == null) Nodes = new List<RoadProfileNode>(24);
+            Nodes.Clear();
+
+            // Durgadi Circle -> Durgadi Fort Boulevard (21.5m -> 24.0m wide with 2.5m planter median)
+            Nodes.Add(new RoadProfileNode(0.000f, 9.50f, 9.50f, 2.50f, 0.35f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.060f, 10.75f, 10.75f, 2.50f, 0.35f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.112f, 9.50f, 9.50f, 2.50f, 0.35f, 0.0f, false));
+
+            // Lal Chowki (Open Chowk: 0m divider gap)
+            Nodes.Add(new RoadProfileNode(0.120f, 10.50f, 10.50f, 0.00f, 0.00f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.142f, 10.50f, 10.50f, 0.00f, 0.00f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.152f, 9.25f, 9.25f, 2.50f, 0.35f, 0.0f, false));
+
+            // Agra Road (20.5m wide with 2.5m median)
+            Nodes.Add(new RoadProfileNode(0.245f, 9.00f, 9.00f, 2.50f, 0.35f, 0.0f, false));
+
+            // Sahajanand Chowk (Open Chowk: 0m divider gap)
+            Nodes.Add(new RoadProfileNode(0.258f, 10.00f, 10.00f, 0.00f, 0.00f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.280f, 10.00f, 10.00f, 0.00f, 0.00f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.292f, 8.50f, 8.50f, 2.50f, 0.35f, 0.0f, false));
+
+            // Transition into Bail Bazar / Sarvoday Mall / APMC Market (tighter 14.5m-16.0m with 0.5m thin divider)
+            Nodes.Add(new RoadProfileNode(0.340f, 8.25f, 8.25f, 1.50f, 0.35f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.390f, 7.00f, 7.00f, 0.50f, 0.35f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.450f, 7.75f, 7.75f, 0.50f, 0.35f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.560f, 7.00f, 7.00f, 0.50f, 0.35f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.594f, 7.50f, 7.50f, 0.50f, 0.35f, 0.0f, false));
+
+            // Shivaji Maharaj Chowk Clock Tower (Open Chowk: 0m divider gap)
+            Nodes.Add(new RoadProfileNode(0.602f, 8.50f, 8.50f, 0.00f, 0.00f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.622f, 8.50f, 8.50f, 0.00f, 0.00f, 0.0f, false));
+            Nodes.Add(new RoadProfileNode(0.632f, 8.60f, 8.60f, 0.80f, 0.55f, 0.0f, false));
+
+            // Kalyan Flyover Climb -> Deck -> Descent (18.0m wide with 0.8m x 0.85m concrete jersey barrier)
+            Nodes.Add(new RoadProfileNode(0.660f, 8.60f, 8.60f, 0.80f, 0.85f, 0.0f, true));
+            Nodes.Add(new RoadProfileNode(0.730f, 8.60f, 8.60f, 0.80f, 0.85f, 8.5f, true));
+            Nodes.Add(new RoadProfileNode(0.880f, 8.60f, 8.60f, 0.80f, 0.85f, 8.5f, true));
+            Nodes.Add(new RoadProfileNode(0.950f, 8.60f, 8.60f, 0.80f, 0.85f, 0.0f, true));
+
+            // Approach back into Durgadi Circle
+            Nodes.Add(new RoadProfileNode(0.968f, 9.25f, 9.25f, 2.00f, 0.35f, 0.0f, false));
+
+            SortAndSanitizeNodes();
+        }
+
+        public void SortAndSanitizeNodes()
+        {
+            if (Nodes == null) return;
+            for (int i = 0; i < Nodes.Count; i++)
+            {
+                RoadProfileNode n = Nodes[i];
+                n.NormalizedT = Mathf.Clamp01(n.NormalizedT);
+                n.LeftCarriagewayWidth = Mathf.Max(3.0f, n.LeftCarriagewayWidth);
+                n.RightCarriagewayWidth = Mathf.Max(3.0f, n.RightCarriagewayWidth);
+                n.DividerWidth = Mathf.Max(0f, n.DividerWidth);
+                n.DividerHeight = n.DividerWidth <= 0.05f ? 0f : Mathf.Max(0f, n.DividerHeight);
+                n.ElevationMeters = Mathf.Max(0f, n.ElevationMeters);
+                Nodes[i] = n;
+            }
+
+            Nodes.Sort((a, b) => a.NormalizedT.CompareTo(b.NormalizedT));
+        }
+
+        public void EvaluateProfileAtT(
+            float normalizedT,
+            out float leftCarriagewayWidth,
+            out float rightCarriagewayWidth,
+            out float dividerWidth,
+            out float dividerHeight,
+            out float elevationMeters,
+            out bool isFlyover)
+        {
+            float t = Mathf.Repeat(normalizedT, 1f);
+            if (Nodes == null || Nodes.Count == 0)
+            {
+                float fallbackW = EvaluateLegacyWidthAtT(t);
+                dividerWidth = fallbackW >= 12.5f ? 0.5f : 0f;
+                dividerHeight = dividerWidth > 0.1f ? 0.35f : 0f;
+                float side = (fallbackW - dividerWidth) * 0.5f;
+                leftCarriagewayWidth = side;
+                rightCarriagewayWidth = side;
+                elevationMeters = EvaluateLegacyElevationAtT(t);
+                isFlyover = elevationMeters > 0.1f;
+                return;
+            }
+
+            if (Nodes.Count == 1)
+            {
+                RoadProfileNode only = Nodes[0];
+                leftCarriagewayWidth = only.LeftCarriagewayWidth;
+                rightCarriagewayWidth = only.RightCarriagewayWidth;
+                dividerWidth = only.DividerWidth;
+                dividerHeight = dividerWidth <= 0.1f ? 0f : only.DividerHeight;
+                elevationMeters = only.ElevationMeters;
+                isFlyover = only.IsFlyover;
+                return;
+            }
+
+            int count = Nodes.Count;
+            RoadProfileNode a;
+            RoadProfileNode b;
+            float span;
+            float localT;
+
+            int upper = -1;
+            for (int i = 0; i < count; i++)
+            {
+                if (Nodes[i].NormalizedT >= t)
+                {
+                    upper = i;
+                    break;
+                }
+            }
+
+            if (upper == -1)
+            {
+                // Wrap from last node across t = 1.0 to Nodes[0]
+                a = Nodes[count - 1];
+                b = Nodes[0];
+                span = (1f - a.NormalizedT) + b.NormalizedT;
+                localT = t - a.NormalizedT;
+            }
+            else if (upper == 0)
+            {
+                // Wrap from last node to Nodes[0] before Nodes[0].NormalizedT
+                a = Nodes[count - 1];
+                b = Nodes[0];
+                span = (1f - a.NormalizedT) + b.NormalizedT;
+                localT = (1f - a.NormalizedT) + t;
+            }
+            else
+            {
+                a = Nodes[upper - 1];
+                b = Nodes[upper];
+                span = b.NormalizedT - a.NormalizedT;
+                localT = t - a.NormalizedT;
+            }
+
+            float u = span > 0.0001f ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(localT / span)) : 0f;
+
+            leftCarriagewayWidth = Mathf.Lerp(a.LeftCarriagewayWidth, b.LeftCarriagewayWidth, u);
+            rightCarriagewayWidth = Mathf.Lerp(a.RightCarriagewayWidth, b.RightCarriagewayWidth, u);
+            dividerWidth = Mathf.Lerp(a.DividerWidth, b.DividerWidth, u);
+            dividerHeight = Mathf.Lerp(a.DividerHeight, b.DividerHeight, u);
+            elevationMeters = Mathf.Lerp(a.ElevationMeters, b.ElevationMeters, u);
+            isFlyover = (a.IsFlyover && b.IsFlyover) || elevationMeters > 0.25f;
+
+            // Crisp open chowk step-down whenever DividerWidth <= 0.1m
+            if (dividerWidth <= 0.1f)
+            {
+                dividerWidth = 0f;
+                dividerHeight = 0f;
+            }
+        }
+
+        public float EvaluateWidthAtT(float normalizedT)
+        {
+            EvaluateProfileAtT(normalizedT, out float leftW, out float rightW, out float divW, out _, out _, out _);
+            return leftW + divW + rightW;
+        }
+
+        public float EvaluateElevationAtT(float normalizedT)
+        {
+            EvaluateProfileAtT(normalizedT, out _, out _, out _, out _, out float elev, out _);
+            return elev;
+        }
+
+        public byte EvaluateSectorAtT(float normalizedT)
+        {
+            float t = Mathf.Repeat(normalizedT, 1f);
+            if (t < Sector1EndT) return 0;
+            if (t < Sector2EndT) return 1;
+            if (t < FlyoverEndT) return 2;
+            return 3;
+        }
+
+        private float EvaluateLegacyWidthAtT(float t)
+        {
+            if (t < Sector1EndT) return Sector1WidthMeters;
+            if (t < NarrowStartT) return Mathf.Lerp(Sector1WidthMeters, Sector2NarrowWidthMeters, SmoothFactor(t, Sector1EndT, NarrowStartT));
+            if (t < NarrowEndT) return Sector2NarrowWidthMeters;
+            if (t < Sector2EndT) return Mathf.Lerp(Sector2NarrowWidthMeters, FlyoverApproachWidthMeters, SmoothFactor(t, NarrowEndT, Sector2EndT));
+            if (t > 0.985f) return Mathf.Lerp(FlyoverApproachWidthMeters, Sector1WidthMeters, SmoothFactor(t, 0.985f, 1.0f));
+            return FlyoverApproachWidthMeters;
+        }
+
+        private float EvaluateLegacyElevationAtT(float t)
+        {
+            if (t < FlyoverClimbStartT || t >= FlyoverDescentEndT) return 0f;
+            if (t < FlyoverDeckStartT) return Mathf.Lerp(0f, FlyoverElevationMeters, SmoothFactor(t, FlyoverClimbStartT, FlyoverDeckStartT));
+            if (t <= FlyoverDeckEndT) return FlyoverElevationMeters;
+            return Mathf.Lerp(FlyoverElevationMeters, 0f, SmoothFactor(t, FlyoverDeckEndT, FlyoverDescentEndT));
+        }
+
+        private static float SmoothFactor(float t, float startT, float endT)
+        {
+            float span = endT - startT;
+            if (span <= 0.0001f) return 1f;
+            return Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - startT) / span));
+        }
+    }
+}

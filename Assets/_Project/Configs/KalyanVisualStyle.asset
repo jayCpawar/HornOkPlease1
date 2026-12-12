@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 573c43213ece557468ad46ef573b2825, type: 3}
+  m_Name: KalyanVisualStyle
+  m_EditorClassIdentifier: KalyanRush.Editor::KalyanRush.Editor.KalyanVisualStyleSO
+  MatFacadeCream: {fileID: 2100000, guid: febe411e3212fa44faf7d1cd200c7881, type: 2}
+  MatFacadeOchre: {fileID: 2100000, guid: abd6306fafcab5e499ddab229eed8a39, type: 2}
+  MatFacadeTerracotta: {fileID: 2100000, guid: 832893d966e457544afe12342e8f033a, type: 2}
+  MatFacadePastelBlue: {fileID: 2100000, guid: b1a22e359038a6848a0c5f3c0358c8e0, type: 2}
+  MatFacadeConcreteGrey: {fileID: 2100000, guid: f11e6319ae67da84984759681e897483, type: 2}
+  MatFortBasaltStone: {fileID: 2100000, guid: ed6f59e6d5520de41ab50a033194e8fd, type: 2}
+  MatShopShutterDark: {fileID: 2100000, guid: 067bf3d5a828d814a8be3173c3fd1c64, type: 2}
+  MatRoofShedBlue: {fileID: 2100000, guid: 594c89ede0745e34696b20c9e386ca56, type: 2}
+  MatSignRed: {fileID: 2100000, guid: 25fda40a686dfb94abf5f304cd671442, type: 2}
+  MatSignBlue: {fileID: 2100000, guid: 5d6ea8d8f9c0c204b9ae80a82f4c0ce3, type: 2}
+  MatSignGreen: {fileID: 2100000, guid: b7663c8a4c1ecad4d838c4dec69ee700, type: 2}
+  MatSignYellow: {fileID: 2100000, guid: 01f862855e8506a478eb919508b0e306, type: 2}
+  MatAccentSaffron: {fileID: 2100000, guid: a1b507636269dec47a94114fd4c49541, type: 2}
+  SharedFontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  DurgadiTitle: DURGADI CIRCLE
+  ShivajiChowkTitle: SHIVAJI MAHARAJ CHOWK
+  ApmcTitle: APMC MARKET KALYAN
+  FlyoverGantryTitle: DURGADI CIRCLE  ^  KALYAN WEST
+  ShopNames:
+  - KALYAN MEDICAL
+  - SHREE GANESH SWEETS
+  - SAI ELECTRONICS
+  - BHARAT HARDWARE
+  - APNA KIRANA
+  - CUTTING CHAI
+  - NEW MUMBAI BAKERY
+  - XEROX & STUDIO
+  - MAHARASHTRA AUTO PARTS
+  - SHIVAM JEWELLERS
+  - DURGA DAIRY FARM
+  - SAHYADRI BOOK DEPOT
+  - AMBE VADA PAV
+  - PATEL TEXTILES
+  - KRISHNA CHEMIST
+  - JAI HIND OPTICALS
+  - ROYAL TAILORS
+  - OM GENERAL STORES

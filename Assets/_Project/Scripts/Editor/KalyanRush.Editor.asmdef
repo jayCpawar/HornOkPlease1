@@ -4,7 +4,9 @@
   "references": [
     "KalyanRush.Core",
     "KalyanRush.Simulation",
-    "Unity.Splines"
+    "Unity.Splines",
+    "Unity.Mathematics",
+    "Unity.TextMeshPro"
   ],
   "includePlatforms": [
     "Editor"

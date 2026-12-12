@@ -1,0 +1,196 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd6e4d4a7044e6646afbe479c46f7d2b, type: 3}
+  m_Name: KalyanCorridor_Config
+  m_EditorClassIdentifier: KalyanRush.Simulation::KalyanRush.Simulation.TrackCorridorConfigSO
+  OriginLatitude: 19.246717
+  OriginLongitude: 73.12014
+  TrackScale: 1
+  Nodes:
+  - NormalizedT: 0
+    LeftCarriagewayWidth: 9.5
+    RightCarriagewayWidth: 9.5
+    DividerWidth: 2.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.06
+    LeftCarriagewayWidth: 10.75
+    RightCarriagewayWidth: 10.75
+    DividerWidth: 2.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.112
+    LeftCarriagewayWidth: 9.5
+    RightCarriagewayWidth: 9.5
+    DividerWidth: 2.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.12
+    LeftCarriagewayWidth: 10.5
+    RightCarriagewayWidth: 10.5
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.142
+    LeftCarriagewayWidth: 10.5
+    RightCarriagewayWidth: 10.5
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.152
+    LeftCarriagewayWidth: 9.25
+    RightCarriagewayWidth: 9.25
+    DividerWidth: 2.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.245
+    LeftCarriagewayWidth: 9
+    RightCarriagewayWidth: 9
+    DividerWidth: 2.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.258
+    LeftCarriagewayWidth: 10
+    RightCarriagewayWidth: 10
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.28
+    LeftCarriagewayWidth: 10
+    RightCarriagewayWidth: 10
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.292
+    LeftCarriagewayWidth: 8.5
+    RightCarriagewayWidth: 8.5
+    DividerWidth: 2.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.34
+    LeftCarriagewayWidth: 8.25
+    RightCarriagewayWidth: 8.25
+    DividerWidth: 1.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.39
+    LeftCarriagewayWidth: 7
+    RightCarriagewayWidth: 7
+    DividerWidth: 0.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.45
+    LeftCarriagewayWidth: 7.75
+    RightCarriagewayWidth: 7.75
+    DividerWidth: 0.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.56
+    LeftCarriagewayWidth: 7
+    RightCarriagewayWidth: 7
+    DividerWidth: 0.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.594
+    LeftCarriagewayWidth: 7.5
+    RightCarriagewayWidth: 7.5
+    DividerWidth: 0.5
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.602
+    LeftCarriagewayWidth: 8.5
+    RightCarriagewayWidth: 8.5
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.622
+    LeftCarriagewayWidth: 8.5
+    RightCarriagewayWidth: 8.5
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.632
+    LeftCarriagewayWidth: 8.6
+    RightCarriagewayWidth: 8.6
+    DividerWidth: 0.8
+    DividerHeight: 0.55
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.66
+    LeftCarriagewayWidth: 8.6
+    RightCarriagewayWidth: 8.6
+    DividerWidth: 0.8
+    DividerHeight: 0.85
+    ElevationMeters: 0
+    IsFlyover: 1
+  - NormalizedT: 0.73
+    LeftCarriagewayWidth: 8.6
+    RightCarriagewayWidth: 8.6
+    DividerWidth: 0.8
+    DividerHeight: 0.85
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.88
+    LeftCarriagewayWidth: 8.6
+    RightCarriagewayWidth: 8.6
+    DividerWidth: 0.8
+    DividerHeight: 0.85
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.95
+    LeftCarriagewayWidth: 8.6
+    RightCarriagewayWidth: 8.6
+    DividerWidth: 0.8
+    DividerHeight: 0.85
+    ElevationMeters: 0
+    IsFlyover: 1
+  - NormalizedT: 0.968
+    LeftCarriagewayWidth: 9.25
+    RightCarriagewayWidth: 9.25
+    DividerWidth: 2
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  Sector1EndT: 0.34
+  NarrowStartT: 0.39
+  NarrowEndT: 0.6
+  Sector2EndT: 0.63
+  FlyoverEndT: 0.96
+  Sector1WidthMeters: 14
+  Sector2NarrowWidthMeters: 9.2
+  FlyoverApproachWidthMeters: 14.5
+  FlyoverClimbStartT: 0.66
+  FlyoverDeckStartT: 0.73
+  FlyoverDeckEndT: 0.88
+  FlyoverDescentEndT: 0.95
+  FlyoverElevationMeters: 8.5
+  PierSpacingMeters: 25
+  CorridorRadiusMeters: 65
+  SidewalkMarginMeters: 2.5
+  CheckpointCount: 20

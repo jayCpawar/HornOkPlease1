@@ -1,0 +1,81 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6113111e47a8a3a4d9798ae263c98e98, type: 3}
+  m_Name: KalyanLoop_RouteConfig
+  m_EditorClassIdentifier: KalyanRush.Simulation::KalyanRush.Simulation.TrackRouteConfigSO
+  OriginLatitude: 19.2476
+  OriginLongitude: 73.1198
+  TrackScale: 0.85
+  Waypoints:
+  - Name: Durgadi_Circle
+    Latitude: 19.2476
+    Longitude: 73.1198
+    ElevationMeters: 0
+    RoadWidthMeters: 14.5
+    SectorIndex: 0
+    BuildingDensity: 0.5
+  - Name: Lal_Chowki
+    Latitude: 19.2446
+    Longitude: 73.1243
+    ElevationMeters: 0
+    RoadWidthMeters: 14
+    SectorIndex: 0
+    BuildingDensity: 0.7
+  - Name: Sahajanand_Chowk
+    Latitude: 19.2412
+    Longitude: 73.127
+    ElevationMeters: 0
+    RoadWidthMeters: 12.5
+    SectorIndex: 0
+    BuildingDensity: 0.85
+  - Name: Shivaji_Maharaj_Chowk
+    Latitude: 19.2391
+    Longitude: 73.1286
+    ElevationMeters: 0
+    RoadWidthMeters: 9.5
+    SectorIndex: 1
+    BuildingDensity: 1
+  - Name: BailBazar_NarrowLane
+    Latitude: 19.2375
+    Longitude: 73.1245
+    ElevationMeters: 0
+    RoadWidthMeters: 9
+    SectorIndex: 1
+    BuildingDensity: 1
+  - Name: APMC_Market
+    Latitude: 19.2368
+    Longitude: 73.12
+    ElevationMeters: 0
+    RoadWidthMeters: 10.5
+    SectorIndex: 1
+    BuildingDensity: 0.8
+  - Name: Flyover_Climb
+    Latitude: 19.2395
+    Longitude: 73.1186
+    ElevationMeters: 4.5
+    RoadWidthMeters: 14
+    SectorIndex: 2
+    BuildingDensity: 0.1
+  - Name: Flyover_Deck
+    Latitude: 19.2435
+    Longitude: 73.1188
+    ElevationMeters: 8.5
+    RoadWidthMeters: 14.5
+    SectorIndex: 2
+    BuildingDensity: 0
+  - Name: Flyover_Descent
+    Latitude: 19.246
+    Longitude: 73.1192
+    ElevationMeters: 3.5
+    RoadWidthMeters: 14.5
+    SectorIndex: 3
+    BuildingDensity: 0.3
