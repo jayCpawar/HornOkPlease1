@@ -27,6 +27,8 @@ namespace KalyanRush.Editor
         public const string MeshesFolder = "Assets/_Project/Generated/Meshes";
 
         public const string RouteGeoJsonPath = "Assets/_Project/MapData/kalyan_route.geojson";
+        public const string DualLanesGeoJsonPrimaryPath = "Assets/_Project/MapData/kalyan_dual_lanes.geojson";
+        public const string DualLanesGeoJsonFallbackPath = "Assets/_Project/MapData/kalyan_dual_lanes.geojson.geojson";
         public const string SubRoadsGeoJsonPath = "Assets/_Project/MapData/kalyan_roads.geojson";
         public const string OsmGeoJsonPath = "Assets/_Project/MapData/kalyan_osm.geojson";
         public const string LandmarksJsonPath = "Assets/_Project/MapData/kalyan_landmarks.json";
@@ -133,6 +135,18 @@ namespace KalyanRush.Editor
             public bool Used;
         }
 
+        private struct OsmPolygonRecord
+        {
+            public string OsmId;
+            public string Name;
+            public List<Vector2> OuterRingXZ;
+            public int RingCount;
+            public bool IsParkGround;
+            public float HeightMeters;
+            public Vector2 CenterXZ;
+            public float Radius;
+        }
+
         private struct LandmarkRecord
         {
             public string Name;
@@ -164,6 +178,13 @@ namespace KalyanRush.Editor
             public byte SectorId;
         }
 
+        [MenuItem("Tools/Kalyan Rush/1. Auto-Derive Spine & Widths From Dual Lanes")]
+        public static void AutoDeriveSpineAndWidthsFromDualLanesMenuItem()
+        {
+            string summary = AutoDeriveSpineAndWidthsFromDualLanes();
+            Debug.Log("[KalyanMapRebuilder] " + summary);
+        }
+
         [MenuItem("Tools/Kalyan Rush/Rebuild And Save Real Kalyan Map NOW")]
         public static void RebuildAndSaveRealKalyanMapNow()
         {
@@ -190,25 +211,60 @@ namespace KalyanRush.Editor
                 throw new FileNotFoundException($"Required route GeoJSON not found: {RouteGeoJsonPath}");
             }
 
+            // Capture any existing SplineContainer knots (from Auto-Derive or manual Scene-View edits) BEFORE clearing old track objects
+            List<BezierKnot> preservedKnots = null;
+            List<TangentMode> preservedModes = null;
+            bool preservedClosed = true;
+            GameObject existingTrackRoot = GameObject.Find(TrackRootName);
+            if (existingTrackRoot != null)
+            {
+                SplineContainer existingContainer = existingTrackRoot.GetComponent<SplineContainer>();
+                if (existingContainer != null && existingContainer.Spline != null && existingContainer.Spline.Count >= 4)
+                {
+                    Spline s = existingContainer.Spline;
+                    preservedKnots = new List<BezierKnot>(s.Count);
+                    preservedModes = new List<TangentMode>(s.Count);
+                    preservedClosed = s.Closed;
+                    for (int i = 0; i < s.Count; i++)
+                    {
+                        preservedKnots.Add(s[i]);
+                        preservedModes.Add(s.GetTangentMode(i));
+                    }
+                }
+            }
+
             EnsureFolder(GeneratedRootFolder);
             ResetGeneratedMeshesFolder();
 
             // 2. Clean slate for track/environment/spline objects only (preserve gameplay, camera, HUD, WebBridge)
             ClearOldTrackObjects(activeScene);
 
-            // 3. Load configs & materials, parse kalyan_route.geojson, build KalyanTrack_Root + SplineContainer, bake LUT
+            // 3. Load configs & materials; strictly keep existing SplineContainer + TrackCorridorConfigSO.Nodes if present
             TrackCorridorConfigSO corridorConfig = LoadOrCreateCorridorConfig();
             PaletteSet palette = LoadSharedMaterialsAndFont();
 
-            List<Vector2> routePointsXZ = ParseRouteGeoJson(RouteGeoJsonPath, corridorConfig);
-            if (routePointsXZ == null || routePointsXZ.Count < 4)
-            {
-                throw new InvalidOperationException($"Route GeoJSON must produce >= 4 valid vertices: {RouteGeoJsonPath}");
-            }
-
             GameObject trackRoot = new GameObject(TrackRootName);
             SplineContainer splineContainer = trackRoot.AddComponent<SplineContainer>();
-            PopulateClosedRouteSpline(routePointsXZ, corridorConfig, splineContainer.Spline);
+
+            if (preservedKnots != null && preservedKnots.Count >= 4)
+            {
+                Spline targetSpline = splineContainer.Spline;
+                targetSpline.Clear();
+                for (int i = 0; i < preservedKnots.Count; i++)
+                {
+                    targetSpline.Add(preservedKnots[i], preservedModes[i]);
+                }
+                targetSpline.Closed = preservedClosed;
+            }
+            else
+            {
+                List<Vector2> routePointsXZ = ParseRouteGeoJson(RouteGeoJsonPath, corridorConfig);
+                if (routePointsXZ == null || routePointsXZ.Count < 4)
+                {
+                    throw new InvalidOperationException($"Route GeoJSON must produce >= 4 valid vertices: {RouteGeoJsonPath}");
+                }
+                PopulateClosedRouteSpline(routePointsXZ, corridorConfig, splineContainer.Spline);
+            }
 
             BakedSplineAsset baked = LoadOrCreateBakedSpline();
             BakeCorridorSpline(splineContainer.Spline, corridorConfig, baked, out float maxSlopeDeg, out float minY, out float maxY);
@@ -227,14 +283,18 @@ namespace KalyanRush.Editor
             int dividerColliderCount = BuildCenterDividerColliders(trackRoot.transform, baked);
             int checkpointCount = BuildCheckpoints(trackRoot.transform, baked, corridorConfig.CheckpointCount);
 
-            // 6. Parse Sub-Roads, build KalyanSubRoads.asset, detect ground-level junction mouths
-            List<SubRoadStub> subRoadStubs = ParseAndClipSubRoads(SubRoadsGeoJsonPath, corridorConfig, baked);
+            // 6. Parse Sub-Roads (skip private driveways/passages/layer=-1), build KalyanSubRoads.asset, detect ground-level junction mouths
+            List<SubRoadStub> subRoadStubs = ParseAndClipSubRoads(
+                SubRoadsGeoJsonPath, corridorConfig, baked, out int skippedDriveways);
             List<JunctionOpening> junctionOpenings = DetectGroundLevelJunctions(subRoadStubs, baked);
             BuildCombinedSubRoadsObject(subRoadStubs, palette);
 
-            // 7. Footpaths (broken at junctions), Open Ground exclusions, Street Plots, Barricades, Dividers, Streetlights, Hero Landmarks
+            // 7. Footpaths (broken at junctions), Open Ground/Park exclusions, OSM Buildings & Parks, Street Plots, Barricades, Dividers, Streetlights, Hero Landmarks
             List<OpenGroundZone> openGrounds = new List<OpenGroundZone>(32);
-            List<NamedOsmPoi> osmPois = ParseOsmNamedAndGrounds(OsmGeoJsonPath, corridorConfig, baked, openGrounds);
+            List<OsmPolygonRecord> osmParks = new List<OsmPolygonRecord>(32);
+            List<OsmPolygonRecord> osmBuildings = new List<OsmPolygonRecord>(1024);
+            List<NamedOsmPoi> osmPois = ParseOsmFeatures(
+                OsmGeoJsonPath, corridorConfig, baked, openGrounds, osmParks, osmBuildings);
             List<LandmarkRecord> landmarks = ParseLandmarksJson(LandmarksJsonPath);
 
             BuildFootpathsObject(baked, junctionOpenings, palette.FacadeConcreteGrey);
@@ -250,17 +310,24 @@ namespace KalyanRush.Editor
                 junctionOpenings,
                 subRoadStubs,
                 osmPois,
+                osmParks,
+                osmBuildings,
                 out int combinedChunks,
-                out int signLabelCount);
+                out int signLabelCount,
+                out int osmBuildingsBuilt,
+                out int multiRingExtruded,
+                out int osmParksRendered);
 
             // Step 3: Tune/Verify Scooty_Commuter125, snap Scooty & Camera at t = 0, verify J+K boost & zero missing refs
             VerifyScootyStatsAsset();
             WireAndSnapPlayerScootyAndCamera(baked);
+            MinimapDataSO minimapData = KalyanMinimapBaker.BakeMinimapAndWireScene(corridorConfig, baked, activeScene);
             VerifySceneGameplayReferences();
 
             // Step 4: Save assets & scene explicitly
             EditorUtility.SetDirty(corridorConfig);
             EditorUtility.SetDirty(baked);
+            if (minimapData != null) EditorUtility.SetDirty(minimapData);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             EditorSceneManager.MarkSceneDirty(activeScene);
@@ -268,8 +335,8 @@ namespace KalyanRush.Editor
 
             return $"Rebuilt Real Kalyan Map | Length={baked.TotalLength:F2}m | Samples={baked.SampleCount} | " +
                    $"Elev=[{minY:F2}..{maxY:F2}]m | MaxSlope={maxSlopeDeg:F2}deg | FlippedRoadTris={flippedRoadTris} | " +
-                   $"TrackWalls={wallColliderCount} | DividerColliders={dividerColliderCount} | Checkpoints={checkpointCount} | SubRoadStubs={subRoadStubs.Count} | " +
-                   $"JunctionOpenings={junctionOpenings.Count} | Buildings={buildingCount} (Chunks={combinedChunks}, Signs={signLabelCount}) | " +
+                   $"TrackWalls={wallColliderCount} | DividerColliders={dividerColliderCount} | Checkpoints={checkpointCount} | SubRoadStubs={subRoadStubs.Count} (SkippedPrivate={skippedDriveways}) | " +
+                   $"JunctionOpenings={junctionOpenings.Count} | Buildings={buildingCount} (OsmBuildings={osmBuildingsBuilt}, MultiRingExtruded={multiRingExtruded}, OsmParks={osmParksRendered}, Chunks={combinedChunks}, Signs={signLabelCount}) | " +
                    $"HeroLandmarks={heroCount}";
         }
 
@@ -642,7 +709,895 @@ namespace KalyanRush.Editor
                 deduped.RemoveAt(deduped.Count - 1);
             }
 
+            // Clockwise Route Safety Guard: verify Durgadi Circle (index 0) heads EAST (+X) and signed area in XZ is CW (< 0)
+            if (deduped.Count >= 3 && (deduped[1].x < deduped[0].x || GeoJsonMiniParser.ComputeSignedAreaXZ(deduped) > 0f))
+            {
+                deduped.Reverse(1, deduped.Count - 1);
+                Debug.Log("[KalyanMapRebuilder] Auto-reversed kalyan_route vertices to Clockwise (+X East from Durgadi Circle).");
+            }
+
             return deduped;
+        }
+
+        private struct DualLaneSegment
+        {
+            public Vector2 A;
+            public Vector2 B;
+            public Vector2 Dir;
+            public float LenSq;
+            public int WayId;
+            public int Lanes;
+            public float Width;
+            public bool IsOneway;
+            public bool IsBridge;
+            public bool IsRoundabout;
+        }
+
+        private struct RoundaboutZone
+        {
+            public string Name;
+            public Vector2 CenterXZ;
+            public float RadiusMeters;
+        }
+
+        private struct ParallelWayHit
+        {
+            public int WayId;
+            public Vector2 ClosestPt;
+            public float LateralOffset;
+            public float DistSq;
+            public float DotSigned;
+            public int Lanes;
+            public float Width;
+            public bool IsOneway;
+            public bool IsBridge;
+        }
+
+        private static string ResolveDualLanesGeoJsonPath()
+        {
+            if (File.Exists(DualLanesGeoJsonPrimaryPath)) return DualLanesGeoJsonPrimaryPath;
+            if (File.Exists(DualLanesGeoJsonFallbackPath)) return DualLanesGeoJsonFallbackPath;
+            throw new FileNotFoundException(
+                $"Dual-lanes GeoJSON not found at {DualLanesGeoJsonPrimaryPath} or {DualLanesGeoJsonFallbackPath}");
+        }
+
+        public static string AutoDeriveSpineAndWidthsFromDualLanes()
+        {
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid() || !string.Equals(activeScene.path, ScenePath, StringComparison.OrdinalIgnoreCase))
+            {
+                activeScene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+
+            if (!File.Exists(RouteGeoJsonPath))
+            {
+                throw new FileNotFoundException($"Required guide route GeoJSON not found: {RouteGeoJsonPath}");
+            }
+
+            string dualLanesPath = ResolveDualLanesGeoJsonPath();
+            TrackCorridorConfigSO corridorConfig = LoadOrCreateCorridorConfig();
+            BakedSplineAsset baked = LoadOrCreateBakedSpline();
+
+            // 1. Parse kalyan_route.geojson strictly as Clockwise guide loop (Durgadi Circle -> East along Agra Rd)
+            List<Vector2> guidePointsXZ = ParseRouteGeoJson(RouteGeoJsonPath, corridorConfig);
+            if (guidePointsXZ == null || guidePointsXZ.Count < 4)
+            {
+                throw new InvalidOperationException($"Guide route GeoJSON must produce >= 4 valid vertices: {RouteGeoJsonPath}");
+            }
+
+            GameObject tempGuideGo = new GameObject("_TempGuideSpline");
+            SplineContainer tempGuideContainer = tempGuideGo.AddComponent<SplineContainer>();
+            Spline guideSpline = tempGuideContainer.Spline;
+            PopulateClosedRouteSpline(guidePointsXZ, corridorConfig, guideSpline);
+
+            float guideLength = Mathf.Max(10f, guideSpline.GetLength());
+            const float walkStepMeters = 10.0f;
+            int sampleCount = Mathf.Max(16, Mathf.FloorToInt(guideLength / walkStepMeters));
+
+            // 2. Parse Dual Lanes, Roundabout chowks ("junction":"roundabout"), and GPS-locked "Kalyan Bypass Flyover" spans
+            List<DualLaneSegment> segments = ParseDualLaneSegments(
+                dualLanesPath,
+                corridorConfig,
+                out List<RoundaboutZone> roundabouts,
+                out List<Vector2> flyoverBridgeVertsXZ);
+
+            if (flyoverBridgeVertsXZ.Count < 2)
+            {
+                UnityEngine.Object.DestroyImmediate(tempGuideGo);
+                throw new InvalidOperationException(
+                    "Could not find 'Kalyan Bypass Flyover' bridge ways (bridge=yes, layer=1, len>=150m on West side) in dual_lanes GeoJSON.");
+            }
+
+            // 3. Walk the guide loop every 10m to auto-center spline & derive carriageway/divider widths
+            Vector2[] rawCenteredXZ = new Vector2[sampleCount];
+            float[] rawLeftW = new float[sampleCount];
+            float[] rawRightW = new float[sampleCount];
+            float[] rawDivW = new float[sampleCount];
+            float[] rawDivH = new float[sampleCount];
+
+            int dualSampleCount = 0;
+            int singleSampleCount = 0;
+
+            List<ParallelWayHit> parallelHits = new List<ParallelWayHit>(16);
+            Dictionary<int, int> wayToHitIdx = new Dictionary<int, int>(16);
+            HashSet<int> nonParallelWays = new HashSet<int>();
+
+            try
+            {
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    float dist = i * (guideLength / sampleCount);
+                    float normT = guideSpline.ConvertIndexUnit(dist, PathIndexUnit.Distance, PathIndexUnit.Normalized);
+                    guideSpline.Evaluate(normT, out float3 p3, out float3 t3, out _);
+
+                    Vector2 P = new Vector2(p3.x, p3.z);
+                    Vector2 T = new Vector2(t3.x, t3.z);
+                    T = T.sqrMagnitude > 0.0001f ? T.normalized : Vector2.up;
+                    Vector2 R = new Vector2(T.y, -T.x);
+
+                    parallelHits.Clear();
+                    wayToHitIdx.Clear();
+                    nonParallelWays.Clear();
+
+                    float nearestAnyDistSq = 25f * 25f;
+                    Vector2 nearestAnyPt = P;
+                    DualLaneSegment nearestAnySeg = default;
+                    bool hasNearestAny = false;
+
+                    for (int s = 0; s < segments.Count; s++)
+                    {
+                        DualLaneSegment seg = segments[s];
+                        float u = Mathf.Clamp01(Vector2.Dot(P - seg.A, seg.B - seg.A) / seg.LenSq);
+                        Vector2 Q = seg.A + (seg.B - seg.A) * u;
+                        float dSq = (Q - P).sqrMagnitude;
+                        if (dSq > 625f) continue; // > 25m
+
+                        if (!seg.IsRoundabout && dSq < nearestAnyDistSq)
+                        {
+                            nearestAnyDistSq = dSq;
+                            nearestAnyPt = Q;
+                            nearestAnySeg = seg;
+                            hasNearestAny = true;
+                        }
+
+                        float dotSigned = Vector2.Dot(seg.Dir, T);
+                        float absDot = Mathf.Abs(dotSigned);
+                        if (!seg.IsRoundabout && absDot > 0.75f)
+                        {
+                            float lat = Vector2.Dot(Q - P, R);
+                            if (wayToHitIdx.TryGetValue(seg.WayId, out int existingIdx))
+                            {
+                                if (dSq < parallelHits[existingIdx].DistSq)
+                                {
+                                    parallelHits[existingIdx] = new ParallelWayHit
+                                    {
+                                        WayId = seg.WayId,
+                                        ClosestPt = Q,
+                                        LateralOffset = lat,
+                                        DistSq = dSq,
+                                        DotSigned = dotSigned,
+                                        Lanes = seg.Lanes,
+                                        Width = seg.Width,
+                                        IsOneway = seg.IsOneway,
+                                        IsBridge = seg.IsBridge
+                                    };
+                                }
+                            }
+                            else
+                            {
+                                wayToHitIdx[seg.WayId] = parallelHits.Count;
+                                parallelHits.Add(new ParallelWayHit
+                                {
+                                    WayId = seg.WayId,
+                                    ClosestPt = Q,
+                                    LateralOffset = lat,
+                                    DistSq = dSq,
+                                    DotSigned = dotSigned,
+                                    Lanes = seg.Lanes,
+                                    Width = seg.Width,
+                                    IsOneway = seg.IsOneway,
+                                    IsBridge = seg.IsBridge
+                                });
+                            }
+                        }
+                        else if (dSq <= 18f * 18f && (seg.IsRoundabout || absDot <= 0.70f))
+                        {
+                            nonParallelWays.Add(seg.WayId);
+                        }
+                    }
+
+                    if (TrySelectDualCarriagewayPair(parallelHits, out ParallelWayHit leftHit, out ParallelWayHit rightHit, out float separation))
+                    {
+                        float midLat = (leftHit.LateralOffset + rightHit.LateralOffset) * 0.5f;
+                        rawCenteredXZ[i] = P + R * midLat;
+
+                        rawLeftW[i] = DeriveCarriagewayWidth(leftHit.Lanes, leftHit.Width);
+                        rawRightW[i] = DeriveCarriagewayWidth(rightHit.Lanes, rightHit.Width);
+
+                        bool isGroundChowk = !leftHit.IsBridge && !rightHit.IsBridge && nonParallelWays.Count >= 3;
+                        if (isGroundChowk)
+                        {
+                            rawDivW[i] = 0.0f;
+                            rawDivH[i] = 0.0f;
+                        }
+                        else
+                        {
+                            float divW = Mathf.Clamp(separation - 7.5f, 0.45f, 4.0f);
+                            rawDivW[i] = divW;
+                            rawDivH[i] = (leftHit.IsBridge || rightHit.IsBridge || divW >= 1.0f) ? 0.75f : 0.35f;
+                        }
+
+                        dualSampleCount++;
+                    }
+                    else
+                    {
+                        if (parallelHits.Count > 0)
+                        {
+                            ParallelWayHit best = parallelHits[0];
+                            for (int h = 1; h < parallelHits.Count; h++)
+                            {
+                                if (parallelHits[h].DistSq < best.DistSq) best = parallelHits[h];
+                            }
+                            rawCenteredXZ[i] = best.ClosestPt;
+                            float w = DeriveCarriagewayWidth(best.Lanes, best.Width);
+                            rawLeftW[i] = w;
+                            rawRightW[i] = w;
+                        }
+                        else if (hasNearestAny)
+                        {
+                            rawCenteredXZ[i] = nearestAnyPt;
+                            float w = DeriveCarriagewayWidth(nearestAnySeg.Lanes, nearestAnySeg.Width);
+                            rawLeftW[i] = w;
+                            rawRightW[i] = w;
+                        }
+                        else
+                        {
+                            rawCenteredXZ[i] = P;
+                            rawLeftW[i] = 8.0f;
+                            rawRightW[i] = 8.0f;
+                        }
+
+                        if (nonParallelWays.Count >= 2)
+                        {
+                            rawDivW[i] = 0.0f;
+                            rawDivH[i] = 0.0f;
+                        }
+                        else
+                        {
+                            rawDivW[i] = 0.45f;
+                            rawDivH[i] = 0.35f;
+                        }
+
+                        singleSampleCount++;
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tempGuideGo);
+            }
+
+            // 4. Smooth re-centered spline knots horizontally on XZ (3-neighbor circular moving average)
+            Vector2[] smoothedXZ = new Vector2[sampleCount];
+            for (int i = 0; i < sampleCount; i++)
+            {
+                Vector2 prev = rawCenteredXZ[(i - 1 + sampleCount) % sampleCount];
+                Vector2 cur = rawCenteredXZ[i];
+                Vector2 next = rawCenteredXZ[(i + 1) % sampleCount];
+                smoothedXZ[i] = (prev + cur + next) / 3.0f;
+            }
+
+            SmoothSingleSampleGlitches(rawLeftW, rawRightW, rawDivW, rawDivH, sampleCount);
+
+            // 5. Build centered XZ Spline first so GPS projection of "Kalyan Bypass Flyover" gives exact clockwise distances
+            GameObject trackRoot = GameObject.Find(TrackRootName);
+            if (trackRoot == null) trackRoot = new GameObject(TrackRootName);
+            SplineContainer container = trackRoot.GetComponent<SplineContainer>() ?? trackRoot.AddComponent<SplineContainer>();
+            Undo.RecordObject(container, "Auto-Derive Centered Dual-Lane Spline");
+            Spline targetSpline = container.Spline;
+            targetSpline.Clear();
+            for (int i = 0; i < sampleCount; i++)
+            {
+                targetSpline.Add(new BezierKnot(new float3(smoothedXZ[i].x, 0f, smoothedXZ[i].y)), TangentMode.AutoSmooth);
+            }
+            targetSpline.Closed = true;
+            targetSpline.SetTangentMode(TangentMode.AutoSmooth);
+
+            float centeredLength = Mathf.Max(100f, targetSpline.GetLength());
+
+            // Map each centered knot i to its exact cumulative clockwise distance along targetSpline
+            float[] polyDist = new float[sampleCount + 1];
+            for (int i = 0; i < sampleCount; i++)
+            {
+                polyDist[i + 1] = polyDist[i] + Vector2.Distance(smoothedXZ[i], smoothedXZ[(i + 1) % sampleCount]);
+            }
+            float polyTotal = Mathf.Max(1f, polyDist[sampleCount]);
+            float[] sampleSplineDists = new float[sampleCount];
+            for (int i = 0; i < sampleCount; i++)
+            {
+                sampleSplineDists[i] = (polyDist[i] / polyTotal) * centeredLength;
+            }
+
+            // 6. Compute REAL GPS-Locked s_deckStart & s_deckEnd on WEST side strictly from "Kalyan Bypass Flyover" ways
+            ComputeGpsFlyoverSpanDistances(
+                targetSpline,
+                centeredLength,
+                flyoverBridgeVertsXZ,
+                out float sDeckStart,
+                out float sDeckEnd);
+
+            const float rampLen = 95.0f;
+            const float flyoverElev = 8.5f;
+            float sClimbStart = Mathf.Max(0f, sDeckStart - rampLen);
+            float sDescentEnd = Mathf.Min(centeredLength, sDeckEnd + rampLen);
+
+            // 7. Compute exact Flyover elevation + enforce DividerWidth=0 across all roundabouts (including Durgadi Circle!)
+            float[] sampleElevs = new float[sampleCount];
+            bool[] sampleIsFly = new bool[sampleCount];
+            int chowkSampleCount = 0;
+            int roundaboutSampleCount = 0;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float d = sampleSplineDists[i];
+                float elev = EvaluateFlyoverElevationAtDistance(
+                    d, sClimbStart, sDeckStart, sDeckEnd, sDescentEnd, flyoverElev, out bool isFly);
+                sampleElevs[i] = elev;
+                sampleIsFly[i] = isFly;
+
+                if (isFly)
+                {
+                    // Flyover carries a continuous central barrier
+                    if (rawDivW[i] < 0.45f) rawDivW[i] = 0.65f;
+                    if (rawDivH[i] < 0.75f) rawDivH[i] = 0.80f;
+                }
+                else if (IsInsideRoundaboutZone(smoothedXZ[i], roundabouts, 9.0f))
+                {
+                    rawDivW[i] = 0.0f;
+                    rawDivH[i] = 0.0f;
+                    roundaboutSampleCount++;
+                }
+
+                if (rawDivW[i] <= 0.1f)
+                {
+                    chowkSampleCount++;
+                }
+            }
+
+            // Rewrite Spline knots with exact GPS-locked Y elevation
+            targetSpline.Clear();
+            for (int i = 0; i < sampleCount; i++)
+            {
+                targetSpline.Add(
+                    new BezierKnot(new float3(smoothedXZ[i].x, sampleElevs[i], smoothedXZ[i].y)),
+                    TangentMode.AutoSmooth);
+            }
+            targetSpline.Closed = true;
+            targetSpline.SetTangentMode(TangentMode.AutoSmooth);
+            EditorUtility.SetDirty(container);
+
+            // 8. Decimate RoadProfileNodes (~25-55 nodes) + explicitly emit (s_deckStart-95m), s_deckStart, s_deckEnd, (s_deckEnd+95m)
+            List<RoadProfileNode> decimatedNodes = BuildDecimatedProfileNodes(
+                sampleCount,
+                sampleSplineDists,
+                centeredLength,
+                sClimbStart,
+                sDeckStart,
+                sDeckEnd,
+                sDescentEnd,
+                flyoverElev,
+                rawLeftW,
+                rawRightW,
+                rawDivW,
+                rawDivH,
+                sampleElevs,
+                sampleIsFly);
+
+            Undo.RecordObject(corridorConfig, "Auto-Derive Decimated RoadProfileNodes");
+            corridorConfig.FlyoverClimbStartT = sClimbStart / centeredLength;
+            corridorConfig.FlyoverDeckStartT = sDeckStart / centeredLength;
+            corridorConfig.FlyoverDeckEndT = sDeckEnd / centeredLength;
+            corridorConfig.FlyoverDescentEndT = sDescentEnd / centeredLength;
+            corridorConfig.FlyoverEndT = Mathf.Clamp01((sDescentEnd + 15.0f) / centeredLength);
+            corridorConfig.Sector2EndT = Mathf.Clamp(corridorConfig.FlyoverClimbStartT, 0.55f, 0.75f);
+            corridorConfig.FlyoverElevationMeters = flyoverElev;
+            corridorConfig.Nodes = decimatedNodes;
+            corridorConfig.SortAndSanitizeNodes();
+            EditorUtility.SetDirty(corridorConfig);
+
+            // 9. Re-bake BakedSplineAsset and keep RoadProfileSceneHandle wired
+            BakeCorridorSpline(targetSpline, corridorConfig, baked, out float maxSlopeDeg, out float bakedMinY, out float bakedMaxY);
+            EditorUtility.SetDirty(baked);
+
+            RoadProfileSceneHandle sceneHandle = trackRoot.GetComponent<RoadProfileSceneHandle>() ?? trackRoot.AddComponent<RoadProfileSceneHandle>();
+            sceneHandle.CorridorConfig = corridorConfig;
+            sceneHandle.BakedSpline = baked;
+            EditorUtility.SetDirty(sceneHandle);
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(activeScene);
+            EditorSceneManager.SaveScene(activeScene);
+
+            return $"Auto-Derived Clockwise Dual-Lane Spine & GPS Flyover | Samples={sampleCount} (Dual={dualSampleCount}, Single={singleSampleCount}, Roundabouts={roundabouts.Count}, RoundaboutSamples={roundaboutSampleCount}, ChowkTotal={chowkSampleCount}) | " +
+                   $"Flyover=[{sClimbStart:F1}m climb -> {sDeckStart:F1}m..{sDeckEnd:F1}m deck -> {sDescentEnd:F1}m] Elev=[{bakedMinY:F2}..{bakedMaxY:F2}]m MaxSlope={maxSlopeDeg:F2}deg | DecimatedNodes={corridorConfig.Nodes.Count}";
+        }
+
+        private static List<DualLaneSegment> ParseDualLaneSegments(
+            string path,
+            TrackCorridorConfigSO config,
+            out List<RoundaboutZone> roundabouts,
+            out List<Vector2> flyoverBridgeVertsXZ)
+        {
+            object rootObj = GeoJsonMiniParser.Parse(File.ReadAllText(path));
+            Dictionary<string, object> rootDict = GeoJsonMiniParser.AsDict(rootObj);
+            List<object> features = GeoJsonMiniParser.AsList(rootDict?["features"]);
+            List<DualLaneSegment> segs = new List<DualLaneSegment>(2048);
+            roundabouts = new List<RoundaboutZone>(8);
+            flyoverBridgeVertsXZ = new List<Vector2>(64);
+            if (features == null) return segs;
+
+            int wayId = 0;
+
+            for (int f = 0; f < features.Count; f++)
+            {
+                Dictionary<string, object> feat = GeoJsonMiniParser.AsDict(features[f]);
+                Dictionary<string, object> props = feat != null && feat.ContainsKey("properties") ? GeoJsonMiniParser.AsDict(feat["properties"]) : null;
+                Dictionary<string, object> geom = feat != null && feat.ContainsKey("geometry") ? GeoJsonMiniParser.AsDict(feat["geometry"]) : null;
+                if (geom == null) continue;
+
+                string gType = GeoJsonMiniParser.GetString(geom, "type");
+                if (!string.Equals(gType, "LineString", StringComparison.OrdinalIgnoreCase)) continue;
+
+                List<object> coords = GeoJsonMiniParser.AsList(geom["coordinates"]);
+                if (coords == null || coords.Count < 2) continue;
+
+                int lanes = props != null ? GeoJsonMiniParser.ExtractFirstInt(GeoJsonMiniParser.GetString(props, "lanes"), 0) : 0;
+                float width = 0f;
+                if (props != null && props.ContainsKey("width"))
+                {
+                    width = (float)GeoJsonMiniParser.GetDouble(props, "width", 0.0);
+                    if (width <= 0.01f) width = GeoJsonMiniParser.ExtractFirstInt(GeoJsonMiniParser.GetString(props, "width"), 0);
+                }
+
+                string nameStr = props != null ? GeoJsonMiniParser.GetString(props, "name") : "";
+                string onewayStr = props != null ? GeoJsonMiniParser.GetString(props, "oneway") : "";
+                bool isOneway = string.Equals(onewayStr, "yes", StringComparison.OrdinalIgnoreCase) || onewayStr == "1" || onewayStr == "-1";
+
+                string bridgeStr = props != null ? GeoJsonMiniParser.GetString(props, "bridge") : "";
+                bool isBridge = string.Equals(bridgeStr, "yes", StringComparison.OrdinalIgnoreCase) || string.Equals(bridgeStr, "true", StringComparison.OrdinalIgnoreCase) || bridgeStr == "1";
+
+                string layerStr = props != null ? GeoJsonMiniParser.GetString(props, "layer") : "";
+                string junctionStr = props != null ? GeoJsonMiniParser.GetString(props, "junction") : "";
+                bool isRoundabout = string.Equals(junctionStr, "roundabout", StringComparison.OrdinalIgnoreCase);
+
+                List<Vector2> pts = new List<Vector2>(coords.Count);
+                for (int i = 0; i < coords.Count; i++)
+                {
+                    if (!GeoJsonMiniParser.TryReadCoordPair(coords[i], out double lon, out double lat)) continue;
+                    pts.Add(GpsToUnityXZ(lat, lon, config));
+                }
+
+                if (pts.Count < 2) continue;
+
+                float polyLen = 0f;
+                Vector2 sumPts = Vector2.zero;
+                int uniqueCount = (pts.Count > 2 && (pts[0] - pts[pts.Count - 1]).sqrMagnitude < 1.0f) ? pts.Count - 1 : pts.Count;
+                for (int i = 0; i < pts.Count - 1; i++)
+                {
+                    polyLen += Vector2.Distance(pts[i], pts[i + 1]);
+                }
+                for (int i = 0; i < uniqueCount; i++)
+                {
+                    sumPts += pts[i];
+                }
+                Vector2 avgPt = sumPts / Mathf.Max(1, uniqueCount);
+
+                if (isRoundabout)
+                {
+                    float maxR = 6.0f;
+                    for (int i = 0; i < uniqueCount; i++)
+                    {
+                        float r = Vector2.Distance(pts[i], avgPt);
+                        if (r > maxR) maxR = r;
+                    }
+                    roundabouts.Add(new RoundaboutZone
+                    {
+                        Name = string.IsNullOrEmpty(nameStr) ? $"Roundabout_{wayId}" : nameStr,
+                        CenterXZ = avgPt,
+                        RadiusMeters = maxR
+                    });
+                }
+
+                // Strictly match "Kalyan Bypass Flyover" (bridge=yes, layer=1, len>=150m, West side X < -20m); ignore short culverts & external Durgadi river bridge
+                bool isMainBypassFlyover =
+                    !string.IsNullOrEmpty(nameStr) &&
+                    nameStr.IndexOf("Kalyan Bypass Flyover", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    isBridge &&
+                    layerStr == "1" &&
+                    polyLen >= 150.0f &&
+                    avgPt.x < -20.0f;
+
+                if (isMainBypassFlyover)
+                {
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        flyoverBridgeVertsXZ.Add(pts[i]);
+                    }
+                }
+
+                for (int i = 0; i < pts.Count - 1; i++)
+                {
+                    Vector2 ab = pts[i + 1] - pts[i];
+                    float lenSq = ab.sqrMagnitude;
+                    if (lenSq < 0.01f) continue;
+
+                    segs.Add(new DualLaneSegment
+                    {
+                        A = pts[i],
+                        B = pts[i + 1],
+                        Dir = ab / Mathf.Sqrt(lenSq),
+                        LenSq = lenSq,
+                        WayId = wayId,
+                        Lanes = lanes,
+                        Width = width,
+                        IsOneway = isOneway,
+                        IsBridge = isBridge,
+                        IsRoundabout = isRoundabout
+                    });
+                }
+
+                wayId++;
+            }
+
+            return segs;
+        }
+
+        private static bool IsInsideRoundaboutZone(Vector2 ptXZ, List<RoundaboutZone> roundabouts, float extraMargin)
+        {
+            if (roundabouts == null) return false;
+            for (int i = 0; i < roundabouts.Count; i++)
+            {
+                float lim = roundabouts[i].RadiusMeters + extraMargin;
+                if ((ptXZ - roundabouts[i].CenterXZ).sqrMagnitude <= lim * lim)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static void ComputeGpsFlyoverSpanDistances(
+            Spline spline,
+            float totalLen,
+            List<Vector2> flyoverVertsXZ,
+            out float sDeckStart,
+            out float sDeckEnd)
+        {
+            int lutCount = Mathf.Max(64, Mathf.FloorToInt(totalLen));
+            Vector2[] lutXZ = new Vector2[lutCount];
+            for (int i = 0; i < lutCount; i++)
+            {
+                float d = (i / (float)lutCount) * totalLen;
+                float normT = spline.ConvertIndexUnit(d, PathIndexUnit.Distance, PathIndexUnit.Normalized);
+                spline.Evaluate(normT, out float3 p3, out _, out _);
+                lutXZ[i] = new Vector2(p3.x, p3.z);
+            }
+
+            float minS = float.MaxValue;
+            float maxS = float.MinValue;
+            for (int v = 0; v < flyoverVertsXZ.Count; v++)
+            {
+                Vector2 pt = flyoverVertsXZ[v];
+                int bestIdx = 0;
+                float bestSq = float.MaxValue;
+                for (int i = 0; i < lutCount; i++)
+                {
+                    float sq = (lutXZ[i] - pt).sqrMagnitude;
+                    if (sq < bestSq)
+                    {
+                        bestSq = sq;
+                        bestIdx = i;
+                    }
+                }
+
+                float s = (bestIdx / (float)lutCount) * totalLen;
+                if (s < minS) minS = s;
+                if (s > maxS) maxS = s;
+            }
+
+            sDeckStart = minS;
+            sDeckEnd = maxS;
+
+            if (sDeckEnd <= sDeckStart + 100.0f)
+            {
+                throw new InvalidOperationException(
+                    $"Invalid West-side Kalyan Bypass Flyover span detected: [{sDeckStart:F1}..{sDeckEnd:F1}] out of {totalLen:F1}m.");
+            }
+        }
+
+        private static float EvaluateFlyoverElevationAtDistance(
+            float dist,
+            float sClimbStart,
+            float sDeckStart,
+            float sDeckEnd,
+            float sDescentEnd,
+            float deckElev,
+            out bool isFlyover)
+        {
+            if (dist < sClimbStart || dist > sDescentEnd)
+            {
+                isFlyover = false;
+                return 0.0f;
+            }
+
+            isFlyover = true;
+            if (dist < sDeckStart)
+            {
+                float u = Mathf.Clamp01((dist - sClimbStart) / Mathf.Max(1.0f, sDeckStart - sClimbStart));
+                return Mathf.SmoothStep(0.0f, deckElev, u);
+            }
+            if (dist <= sDeckEnd)
+            {
+                return deckElev;
+            }
+
+            float uDesc = Mathf.Clamp01((dist - sDeckEnd) / Mathf.Max(1.0f, sDescentEnd - sDeckEnd));
+            return Mathf.SmoothStep(deckElev, 0.0f, uDesc);
+        }
+
+        private static bool TrySelectDualCarriagewayPair(
+            List<ParallelWayHit> hits,
+            out ParallelWayHit bestLeft,
+            out ParallelWayHit bestRight,
+            out float bestSep)
+        {
+            bestLeft = default;
+            bestRight = default;
+            bestSep = 0f;
+            if (hits == null || hits.Count < 2) return false;
+
+            // Evaluate candidate pairs separated by 5.0m..26.0m; prefer opposite-direction oneway pairs near centerline
+            bool found = false;
+            float bestScore = float.MaxValue;
+
+            for (int a = 0; a < hits.Count; a++)
+            {
+                for (int b = a + 1; b < hits.Count; b++)
+                {
+                    ParallelWayHit hA = hits[a];
+                    ParallelWayHit hB = hits[b];
+                    ParallelWayHit l = hA.LateralOffset <= hB.LateralOffset ? hA : hB;
+                    ParallelWayHit r = hA.LateralOffset <= hB.LateralOffset ? hB : hA;
+
+                    float sep = r.LateralOffset - l.LateralOffset;
+                    if (sep < 5.0f || sep > 26.0f) continue;
+
+                    float midAbs = Mathf.Abs((l.LateralOffset + r.LateralOffset) * 0.5f);
+                    bool bothOnewayOpposite = l.IsOneway && r.IsOneway && (l.DotSigned * r.DotSigned < 0f);
+                    float score = midAbs + 0.12f * sep - (bothOnewayOpposite ? 8.0f : 0f);
+
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestLeft = l;
+                        bestRight = r;
+                        bestSep = sep;
+                        found = true;
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        private static float DeriveCarriagewayWidth(int lanes, float explicitWidth)
+        {
+            if (lanes > 0)
+            {
+                return Mathf.Clamp(3.5f * lanes + 1.0f, 6.5f, 11.0f);
+            }
+            if (explicitWidth >= 4.0f)
+            {
+                return Mathf.Clamp(explicitWidth, 6.5f, 11.0f);
+            }
+            return 8.0f;
+        }
+
+        private static void SmoothSingleSampleGlitches(
+            float[] leftW,
+            float[] rightW,
+            float[] divW,
+            float[] divH,
+            int count)
+        {
+            if (count < 4) return;
+            for (int i = 0; i < count; i++)
+            {
+                int prev = (i - 1 + count) % count;
+                int next = (i + 1) % count;
+
+                // If an isolated 10m sample disagrees sharply with both immediate neighbors, clean it up
+                bool curZero = divW[i] <= 0.1f;
+                bool prevZero = divW[prev] <= 0.1f;
+                bool nextZero = divW[next] <= 0.1f;
+                if (curZero != prevZero && prevZero == nextZero)
+                {
+                    divW[i] = (divW[prev] + divW[next]) * 0.5f;
+                    divH[i] = (divH[prev] + divH[next]) * 0.5f;
+                }
+            }
+        }
+
+        private static List<RoadProfileNode> BuildDecimatedProfileNodes(
+            int sampleCount,
+            float[] sampleDists,
+            float centeredLength,
+            float sClimbStart,
+            float sDeckStart,
+            float sDeckEnd,
+            float sDescentEnd,
+            float flyoverElev,
+            float[] leftW,
+            float[] rightW,
+            float[] divW,
+            float[] divH,
+            float[] elev,
+            bool[] isFlyover)
+        {
+            List<RoadProfileNode> nodes = new List<RoadProfileNode>(64);
+            if (sampleCount <= 0) return nodes;
+
+            bool[] emit = new bool[sampleCount];
+            emit[0] = true;
+
+            int lastIdx = 0;
+            float lastL = leftW[0];
+            float lastR = rightW[0];
+            float lastDivW = divW[0];
+            bool lastZeroDiv = divW[0] <= 0.1f;
+
+            // Mark width/divider changes > 0.65m and chowk/roundabout start/end toggles (skipping interior of 95m flyover ramps)
+            for (int i = 1; i < sampleCount; i++)
+            {
+                float d = sampleDists[i];
+                bool insideRamp = (d > sClimbStart + 3.0f && d < sDeckStart - 3.0f) ||
+                                  (d > sDeckEnd + 3.0f && d < sDescentEnd - 3.0f);
+                if (insideRamp) continue;
+
+                bool curZeroDiv = divW[i] <= 0.1f;
+                bool divToggled = curZeroDiv != lastZeroDiv;
+                bool widthChanged = Mathf.Abs(leftW[i] - lastL) > 0.65f ||
+                                    Mathf.Abs(rightW[i] - lastR) > 0.65f ||
+                                    Mathf.Abs(divW[i] - lastDivW) > 0.65f;
+
+                if (divToggled)
+                {
+                    if (i - 1 > lastIdx) emit[i - 1] = true;
+                    emit[i] = true;
+                }
+                else if (widthChanged)
+                {
+                    emit[i] = true;
+                }
+
+                if (emit[i])
+                {
+                    lastIdx = i;
+                    lastL = leftW[i];
+                    lastR = rightW[i];
+                    lastDivW = divW[i];
+                    lastZeroDiv = curZeroDiv;
+                }
+            }
+
+            if (divW[sampleCount - 1] <= 0.1f || (divW[sampleCount - 1] <= 0.1f) != (divW[0] <= 0.1f))
+            {
+                emit[sampleCount - 1] = true;
+            }
+
+            // Collapse adjacent non-chowk width tweaks closer than ~25m so node count stays tidy (~25-55 nodes)
+            List<int> keptIndices = new List<int>(64);
+            for (int i = 0; i < sampleCount; i++)
+            {
+                if (!emit[i]) continue;
+                float d = sampleDists[i];
+                // Keep space clean strictly around the 4 explicit flyover inflection nodes
+                if (Mathf.Abs(d - sClimbStart) < 3.5f || Mathf.Abs(d - sDeckStart) < 3.5f ||
+                    Mathf.Abs(d - sDeckEnd) < 3.5f || Mathf.Abs(d - sDescentEnd) < 3.5f)
+                {
+                    continue;
+                }
+
+                if (keptIndices.Count > 0)
+                {
+                    int prevIdx = keptIndices[keptIndices.Count - 1];
+                    bool curZero = divW[i] <= 0.1f;
+                    bool nextToggles = (i + 1 < sampleCount) && (curZero != (divW[i + 1] <= 0.1f));
+                    bool prevWasBracket = prevIdx > 0 && ((divW[prevIdx] <= 0.1f) != (divW[prevIdx - 1] <= 0.1f));
+                    bool isCriticalToggle = (curZero != (divW[prevIdx] <= 0.1f)) ||
+                                            nextToggles ||
+                                            prevWasBracket ||
+                                            isFlyover[i] != isFlyover[prevIdx];
+                    if (!isCriticalToggle && (i - prevIdx) < 3)
+                    {
+                        if (prevIdx != 0)
+                        {
+                            keptIndices[keptIndices.Count - 1] = i;
+                        }
+                        continue;
+                    }
+                }
+                keptIndices.Add(i);
+            }
+
+            float invTotal = 1.0f / Mathf.Max(1.0f, centeredLength);
+            for (int k = 0; k < keptIndices.Count; k++)
+            {
+                int idx = keptIndices[k];
+                float d = sampleDists[idx];
+                nodes.Add(new RoadProfileNode(
+                    d * invTotal,
+                    leftW[idx],
+                    rightW[idx],
+                    divW[idx],
+                    divH[idx],
+                    elev[idx],
+                    isFlyover[idx]));
+            }
+
+            // Explicitly emit RoadProfileNodes at (s_deckStart - 95m), s_deckStart, s_deckEnd, and (s_deckEnd + 95m)
+            EmitExactFlyoverNode(nodes, sClimbStart, invTotal, sampleDists, leftW, rightW, divW, divH, 0.0f, true);
+            EmitExactFlyoverNode(nodes, sDeckStart, invTotal, sampleDists, leftW, rightW, divW, divH, flyoverElev, true);
+            EmitExactFlyoverNode(nodes, sDeckEnd, invTotal, sampleDists, leftW, rightW, divW, divH, flyoverElev, true);
+            EmitExactFlyoverNode(nodes, sDescentEnd, invTotal, sampleDists, leftW, rightW, divW, divH, 0.0f, true);
+
+            // Mirror t=0 Durgadi Circle ground state cleanly at t=0.9999f so wrap-around stays continuous & divider-free
+            nodes.Add(new RoadProfileNode(
+                0.9999f,
+                leftW[0],
+                rightW[0],
+                divW[0],
+                divH[0],
+                0.0f,
+                false));
+
+            return nodes;
+        }
+
+        private static void EmitExactFlyoverNode(
+            List<RoadProfileNode> nodes,
+            float targetDist,
+            float invTotal,
+            float[] sampleDists,
+            float[] leftW,
+            float[] rightW,
+            float[] divW,
+            float[] divH,
+            float exactElev,
+            bool isFlyover)
+        {
+            int bestIdx = 0;
+            float bestDiff = float.MaxValue;
+            for (int i = 0; i < sampleDists.Length; i++)
+            {
+                float diff = Mathf.Abs(sampleDists[i] - targetDist);
+                if (diff < bestDiff)
+                {
+                    bestDiff = diff;
+                    bestIdx = i;
+                }
+            }
+
+            float dW = Mathf.Max(0.45f, divW[bestIdx]);
+            float dH = Mathf.Max(0.75f, divH[bestIdx]);
+            nodes.Add(new RoadProfileNode(
+                Mathf.Clamp01(targetDist * invTotal),
+                leftW[bestIdx],
+                rightW[bestIdx],
+                dW,
+                dH,
+                exactElev,
+                isFlyover));
         }
 
         private static void PopulateClosedRouteSpline(List<Vector2> pointsXZ, TrackCorridorConfigSO config, Spline spline)
@@ -705,13 +1660,9 @@ namespace KalyanRush.Editor
                     out float divW,
                     out float divH,
                     out float elev,
-                    out _);
+                    out bool isFly);
 
-                Vector3 pos = new Vector3(p3.x, Mathf.Max(0f, p3.y), p3.z);
-                if (elev <= 0.001f && pos.y < 0.05f)
-                {
-                    pos.y = 0f;
-                }
+                Vector3 pos = new Vector3(p3.x, isFly ? elev : 0.0f, p3.z);
 
                 Vector3 tan = new Vector3(t3.x, t3.y, t3.z);
                 tan = tan.sqrMagnitude > 0.00001f ? tan.normalized : Vector3.forward;
@@ -966,8 +1917,9 @@ namespace KalyanRush.Editor
                             Vector2 dirB = (new Vector2(pts[bNext].x, pts[bNext].z) - pB).normalized;
                             Vector2 spanDir = (pB - pA).normalized;
 
+                            Vector2 miter = Vector2.zero;
                             bool useMiter = pass < 3
-                                            && TryIntersectRays2D(pA, dirA, pB, dirB, out float tA, out float tB, out Vector2 miter)
+                                            && TryIntersectRays2D(pA, dirA, pB, dirB, out float tA, out float tB, out miter)
                                             && tA > 0f && tA < 25f && tB < 0f && tB > -25f
                                             && Vector2.Dot(miter - pA, spanDir) > 0.05f
                                             && Vector2.Dot(pB - miter, spanDir) > 0.05f;
@@ -1832,9 +2784,11 @@ namespace KalyanRush.Editor
         private static List<SubRoadStub> ParseAndClipSubRoads(
             string path,
             TrackCorridorConfigSO config,
-            BakedSplineAsset baked)
+            BakedSplineAsset baked,
+            out int skippedPrivateCount)
         {
             List<SubRoadStub> stubs = new List<SubRoadStub>(256);
+            skippedPrivateCount = 0;
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return stubs;
 
             object rootObj = GeoJsonMiniParser.Parse(File.ReadAllText(path));
@@ -1851,6 +2805,21 @@ namespace KalyanRush.Editor
                 Dictionary<string, object> props = feat != null && feat.ContainsKey("properties") ? GeoJsonMiniParser.AsDict(feat["properties"]) : null;
                 Dictionary<string, object> geom = feat != null && feat.ContainsKey("geometry") ? GeoJsonMiniParser.AsDict(feat["geometry"]) : null;
                 if (geom == null) continue;
+
+                // Skip private apartment driveways, building passages, and sunken layer=-1 segments
+                if (props != null)
+                {
+                    string access = GeoJsonMiniParser.GetString(props, "access");
+                    string tunnel = GeoJsonMiniParser.GetString(props, "tunnel");
+                    string layer = GeoJsonMiniParser.GetString(props, "layer");
+                    if (string.Equals(access, "private", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(tunnel, "building_passage", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(layer, "-1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        skippedPrivateCount++;
+                        continue;
+                    }
+                }
 
                 string highway = GeoJsonMiniParser.GetString(props, "highway", "residential");
                 float roadWidth = ResolveSubRoadWidth(highway);
@@ -2354,11 +3323,13 @@ namespace KalyanRush.Editor
             mr.shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        private static List<NamedOsmPoi> ParseOsmNamedAndGrounds(
+        private static List<NamedOsmPoi> ParseOsmFeatures(
             string path,
             TrackCorridorConfigSO config,
             BakedSplineAsset baked,
-            List<OpenGroundZone> openGrounds)
+            List<OpenGroundZone> openGrounds,
+            List<OsmPolygonRecord> osmParks,
+            List<OsmPolygonRecord> osmBuildings)
         {
             List<NamedOsmPoi> pois = new List<NamedOsmPoi>(64);
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return pois;
@@ -2375,18 +3346,31 @@ namespace KalyanRush.Editor
                 Dictionary<string, object> geom = feat != null && feat.ContainsKey("geometry") ? GeoJsonMiniParser.AsDict(feat["geometry"]) : null;
                 if (props == null || geom == null) continue;
 
+                string osmId = GeoJsonMiniParser.GetString(props, "@id");
+                if (string.IsNullOrEmpty(osmId)) osmId = GeoJsonMiniParser.GetString(feat, "id", $"osm_{i}");
+
                 string gType = GeoJsonMiniParser.GetString(geom, "type");
                 string leisure = GeoJsonMiniParser.GetString(props, "leisure");
                 string landuse = GeoJsonMiniParser.GetString(props, "landuse");
-                bool isOpenGround = leisure == "park" || leisure == "track" || leisure == "pitch" ||
-                                    leisure == "playground" || leisure == "garden" || leisure == "recreation_ground" ||
-                                    landuse == "grass" || landuse == "park" || landuse == "recreation_ground";
+                string building = GeoJsonMiniParser.GetString(props, "building");
+
+                bool isParkGround = string.Equals(leisure, "park", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(leisure, "garden", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(leisure, "recreation_ground", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(leisure, "pitch", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(leisure, "playground", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(landuse, "park", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(landuse, "grass", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(landuse, "recreation_ground", StringComparison.OrdinalIgnoreCase);
+
+                bool isOpenGround = isParkGround ||
+                                    string.Equals(leisure, "track", StringComparison.OrdinalIgnoreCase);
 
                 Vector2 posXZ = Vector2.zero;
                 float polyRadius = 15f;
                 bool hasPos = false;
 
-                if (gType == "Point")
+                if (string.Equals(gType, "Point", StringComparison.OrdinalIgnoreCase))
                 {
                     if (GeoJsonMiniParser.TryReadCoordPair(geom["coordinates"], out double lon, out double lat))
                     {
@@ -2394,39 +3378,83 @@ namespace KalyanRush.Editor
                         hasPos = true;
                     }
                 }
-                else if (gType == "Polygon")
+                else if (string.Equals(gType, "Polygon", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(gType, "MultiPolygon", StringComparison.OrdinalIgnoreCase))
                 {
+                    // For multi-ring Polygons (courtyard holes like relation/5338551, relation/5341314, relation/5355598),
+                    // read ONLY outer ring coordinates[0] so inner holes never corrupt triangulation or normals.
                     List<object> rings = GeoJsonMiniParser.AsList(geom["coordinates"]);
-                    List<object> outer = (rings != null && rings.Count > 0) ? GeoJsonMiniParser.AsList(rings[0]) : null;
-                    if (outer != null && outer.Count > 0)
+                    if (string.Equals(gType, "MultiPolygon", StringComparison.OrdinalIgnoreCase) && rings != null && rings.Count > 0)
                     {
-                        Vector2 sum = Vector2.zero;
-                        int cnt = 0;
-                        List<Vector2> polyPts = isOpenGround ? new List<Vector2>(outer.Count) : null;
+                        rings = GeoJsonMiniParser.AsList(rings[0]);
+                    }
+
+                    int ringCount = rings != null ? rings.Count : 0;
+                    List<object> outer = (rings != null && rings.Count > 0) ? GeoJsonMiniParser.AsList(rings[0]) : null;
+                    if (outer != null && outer.Count >= 3)
+                    {
+                        List<Vector2> outerXZ = new List<Vector2>(outer.Count);
                         for (int k = 0; k < outer.Count; k++)
                         {
                             if (GeoJsonMiniParser.TryReadCoordPair(outer[k], out double lon, out double lat))
                             {
-                                Vector2 p = GpsToUnityXZ(lat, lon, config);
-                                sum += p;
-                                cnt++;
-                                polyPts?.Add(p);
+                                outerXZ.Add(GpsToUnityXZ(lat, lon, config));
                             }
                         }
 
-                        if (cnt > 0)
+                        if (GeoJsonMiniParser.CleanAndOrientPolygonXZ(outerXZ, 0.25f))
                         {
-                            posXZ = sum / cnt;
+                            Vector2 sum = Vector2.zero;
+                            for (int k = 0; k < outerXZ.Count; k++) sum += outerXZ[k];
+                            posXZ = sum / outerXZ.Count;
                             hasPos = true;
-                            if (polyPts != null)
+
+                            float maxSq = 0f;
+                            for (int k = 0; k < outerXZ.Count; k++)
                             {
-                                float maxSq = 0f;
-                                for (int k = 0; k < polyPts.Count; k++)
+                                float sq = (outerXZ[k] - posXZ).sqrMagnitude;
+                                if (sq > maxSq) maxSq = sq;
+                            }
+                            polyRadius = Mathf.Sqrt(maxSq);
+
+                            string polyName = GeoJsonMiniParser.GetString(props, "name");
+                            if (string.IsNullOrEmpty(polyName)) polyName = GeoJsonMiniParser.GetString(props, "name:en");
+
+                            if (isParkGround)
+                            {
+                                osmParks?.Add(new OsmPolygonRecord
                                 {
-                                    float sq = (polyPts[k] - posXZ).sqrMagnitude;
-                                    if (sq > maxSq) maxSq = sq;
-                                }
-                                polyRadius = Mathf.Sqrt(maxSq) + 3.0f;
+                                    OsmId = osmId,
+                                    Name = polyName,
+                                    OuterRingXZ = outerXZ,
+                                    RingCount = ringCount,
+                                    IsParkGround = true,
+                                    HeightMeters = 0.02f,
+                                    CenterXZ = posXZ,
+                                    Radius = polyRadius
+                                });
+                            }
+                            else if (!isOpenGround &&
+                                     !string.IsNullOrEmpty(building) &&
+                                     !string.Equals(building, "no", StringComparison.OrdinalIgnoreCase))
+                            {
+                                int levels = GeoJsonMiniParser.ExtractFirstInt(
+                                    GeoJsonMiniParser.GetString(props, "building:levels"), 0);
+                                float bHeight = levels > 0
+                                    ? Mathf.Clamp(levels * 3.3f, 4.5f, 38.0f)
+                                    : 7.2f + (Math.Abs(osmId.GetHashCode()) % 4) * 3.1f;
+
+                                osmBuildings?.Add(new OsmPolygonRecord
+                                {
+                                    OsmId = osmId,
+                                    Name = polyName,
+                                    OuterRingXZ = outerXZ,
+                                    RingCount = ringCount,
+                                    IsParkGround = false,
+                                    HeightMeters = bHeight,
+                                    CenterXZ = posXZ,
+                                    Radius = polyRadius
+                                });
                             }
                         }
                     }
@@ -2435,7 +3463,7 @@ namespace KalyanRush.Editor
                 if (!hasPos) continue;
                 if (isOpenGround)
                 {
-                    openGrounds.Add(new OpenGroundZone { CenterXZ = posXZ, Radius = polyRadius });
+                    openGrounds.Add(new OpenGroundZone { CenterXZ = posXZ, Radius = polyRadius + 3.0f });
                 }
 
                 string name = GeoJsonMiniParser.GetString(props, "name");
@@ -2463,18 +3491,25 @@ namespace KalyanRush.Editor
             List<object> items = GeoJsonMiniParser.AsList(dict?["landmarks"]);
             if (items == null) return result;
 
+            List<string> unpinnedZeroEntries = new List<string>(16);
+
             for (int i = 0; i < items.Count; i++)
             {
                 Dictionary<string, object> item = GeoJsonMiniParser.AsDict(items[i]);
                 if (item == null) continue;
 
+                string lmName = GeoJsonMiniParser.GetString(item, "name");
                 double lat = GeoJsonMiniParser.GetDouble(item, "lat", 0.0);
                 double lon = GeoJsonMiniParser.GetDouble(item, "lon", 0.0);
-                if (Math.Abs(lat) < 0.00001 && Math.Abs(lon) < 0.00001) continue;
+                if (Math.Abs(lat) < 0.00001 && Math.Abs(lon) < 0.00001)
+                {
+                    unpinnedZeroEntries.Add(lmName);
+                    continue;
+                }
 
                 result.Add(new LandmarkRecord
                 {
-                    Name = GeoJsonMiniParser.GetString(item, "name"),
+                    Name = lmName,
                     Lat = lat,
                     Lon = lon,
                     Type = GeoJsonMiniParser.GetString(item, "type"),
@@ -2482,6 +3517,12 @@ namespace KalyanRush.Editor
                     FacadeHex = GeoJsonMiniParser.GetString(item, "facadeHex", "#EAE0CC"),
                     SignHex = GeoJsonMiniParser.GetString(item, "signHex", "#1C4E80")
                 });
+            }
+
+            if (unpinnedZeroEntries.Count > 0)
+            {
+                Debug.Log($"[KalyanMapRebuilder] Unpinned landmarks still at (0.0, 0.0) [{unpinnedZeroEntries.Count} entries awaiting Google Maps pins]: " +
+                          string.Join(", ", unpinnedZeroEntries));
             }
 
             return result;
@@ -2705,8 +3746,13 @@ namespace KalyanRush.Editor
             List<JunctionOpening> junctionOpenings,
             List<SubRoadStub> subRoadStubs,
             List<NamedOsmPoi> osmPois,
+            List<OsmPolygonRecord> osmParks,
+            List<OsmPolygonRecord> osmBuildings,
             out int combinedChunkCount,
-            out int signLabelCount)
+            out int signLabelCount,
+            out int osmBuildingsBuilt,
+            out int multiRingExtruded,
+            out int osmParksRendered)
         {
             GameObject combinedRoot = new GameObject("KalyanCorridor_Combined");
             combinedRoot.isStatic = true;
@@ -2722,7 +3768,15 @@ namespace KalyanRush.Editor
             AddStreetlightsToBuckets(baked, palette, buckets, tempMeshes);
 
             List<PlotSignCandidate> signCandidates = new List<PlotSignCandidate>(128);
-            List<Vector4> placedBounds = new List<Vector4>(360);
+            List<Vector4> placedBounds = new List<Vector4>(1024);
+
+            // Render "leisure": "park" polygons flat green at Y = 0.02m (zero collider, Static)
+            osmParksRendered = AddOsmParksToBuckets(osmParks, baked, subRoadStubs, palette, buckets, tempMeshes);
+
+            // Extrude OSM Polygon buildings (outer ring coordinates[0] only -> safe for multi-ring courtyard relations)
+            osmBuildingsBuilt = AddOsmBuildingsToBuckets(
+                osmBuildings, baked, subRoadStubs, heroClearZones, openGrounds,
+                palette, placedBounds, buckets, tempMeshes, out multiRingExtruded);
 
             int mainPlots = AddRoadAlignedStreetPlotsToBuckets(
                 corridorConfig, baked, palette, heroClearZones, openGrounds,
@@ -2736,7 +3790,285 @@ namespace KalyanRush.Editor
             signLabelCount = PlaceRoadSignLabels(signCandidates, signLabelsRoot.transform, palette);
             combinedChunkCount = EmitCombinedChunks(combinedRoot.transform, buckets, tempMeshes);
 
-            return mainPlots + subPlots;
+            return osmBuildingsBuilt + mainPlots + subPlots;
+        }
+
+        private static int AddOsmParksToBuckets(
+            List<OsmPolygonRecord> osmParks,
+            BakedSplineAsset baked,
+            List<SubRoadStub> subRoadStubs,
+            PaletteSet palette,
+            Dictionary<Material, List<CombineInstance>> buckets,
+            List<Mesh> tempMeshes)
+        {
+            if (osmParks == null || osmParks.Count == 0) return 0;
+
+            int built = 0;
+            List<int> triScratch = new List<int>(128);
+
+            for (int i = 0; i < osmParks.Count; i++)
+            {
+                OsmPolygonRecord park = osmParks[i];
+                if (!IsOsmPolygonClear(park, baked, subRoadStubs, null, null, false, out _)) continue;
+
+                Mesh pad = BuildOsmFlatPadMesh(park.OuterRingXZ, 0.02f, triScratch);
+                if (pad == null) continue;
+
+                AddCombineMesh(buckets, tempMeshes, palette.SignGreen, pad);
+                built++;
+            }
+
+            return built;
+        }
+
+        private static int AddOsmBuildingsToBuckets(
+            List<OsmPolygonRecord> osmBuildings,
+            BakedSplineAsset baked,
+            List<SubRoadStub> subRoadStubs,
+            List<HeroClearZone> heroClearZones,
+            List<OpenGroundZone> openGrounds,
+            PaletteSet palette,
+            List<Vector4> placedBounds,
+            Dictionary<Material, List<CombineInstance>> buckets,
+            List<Mesh> tempMeshes,
+            out int multiRingExtrudedCount)
+        {
+            multiRingExtrudedCount = 0;
+            if (osmBuildings == null || osmBuildings.Count == 0) return 0;
+
+            int built = 0;
+            List<int> triScratch = new List<int>(128);
+            System.Random rng = new System.Random(2026059);
+
+            for (int i = 0; i < osmBuildings.Count; i++)
+            {
+                OsmPolygonRecord poly = osmBuildings[i];
+                if (!IsOsmPolygonClear(poly, baked, subRoadStubs, heroClearZones, openGrounds, true, out float minRoadDist))
+                {
+                    continue;
+                }
+
+                Mesh bMesh = BuildOsmExtrudedBuildingMesh(poly.OuterRingXZ, poly.HeightMeters, triScratch);
+                if (bMesh == null) continue;
+
+                Material facadeMat = PickSectorFacade(minRoadDist < 120f ? (byte)1 : (byte)0, palette, rng);
+                AddCombineMesh(buckets, tempMeshes, facadeMat, bMesh);
+
+                if (minRoadDist <= 55.0f)
+                {
+                    placedBounds.Add(new Vector4(poly.CenterXZ.x, poly.CenterXZ.y, Mathf.Clamp(poly.Radius * 0.72f, 3.5f, 18.0f), 0f));
+                }
+
+                if (poly.RingCount > 1)
+                {
+                    multiRingExtrudedCount++;
+                }
+
+                built++;
+            }
+
+            return built;
+        }
+
+        private static bool IsOsmPolygonClear(
+            OsmPolygonRecord poly,
+            BakedSplineAsset baked,
+            List<SubRoadStub> subRoadStubs,
+            List<HeroClearZone> heroClearZones,
+            List<OpenGroundZone> openGrounds,
+            bool checkOpenGrounds,
+            out float outCentroidDistToRoad)
+        {
+            FindNearestSampleIndex(poly.CenterXZ, baked, out outCentroidDistToRoad);
+
+            if (heroClearZones != null)
+            {
+                for (int h = 0; h < heroClearZones.Count; h++)
+                {
+                    HeroClearZone hz = heroClearZones[h];
+                    float clearR = hz.FootprintRadius + Mathf.Min(poly.Radius * 0.45f, 8.0f);
+                    if ((poly.CenterXZ - hz.CenterXZ).sqrMagnitude < clearR * clearR)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (checkOpenGrounds && openGrounds != null)
+            {
+                for (int g = 0; g < openGrounds.Count; g++)
+                {
+                    OpenGroundZone og = openGrounds[g];
+                    float r = og.Radius + Mathf.Min(poly.Radius * 0.35f, 4.0f);
+                    if ((poly.CenterXZ - og.CenterXZ).sqrMagnitude < r * r)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            List<Vector2> pts = poly.OuterRingXZ;
+            Vector3[] samples = baked.Positions;
+            Vector3[] rights = baked.RightVectors;
+
+            // Validate centroid + all vertices + edge midpoints against main roadway/footpath & sub-road ribbons
+            for (int v = -1; v < pts.Count; v++)
+            {
+                Vector2 testPt = v < 0 ? poly.CenterXZ : pts[v];
+                if (!IsPointClearOfRoadAndSubRoads(testPt, baked, samples, rights, subRoadStubs))
+                {
+                    return false;
+                }
+
+                if (v >= 0)
+                {
+                    Vector2 nextPt = pts[(v + 1) % pts.Count];
+                    Vector2 midPt = (testPt + nextPt) * 0.5f;
+                    if (!IsPointClearOfRoadAndSubRoads(midPt, baked, samples, rights, subRoadStubs))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsPointClearOfRoadAndSubRoads(
+            Vector2 pt,
+            BakedSplineAsset baked,
+            Vector3[] samples,
+            Vector3[] rights,
+            List<SubRoadStub> subRoadStubs)
+        {
+            for (int s = 0; s < samples.Length; s += 2)
+            {
+                float dx = pt.x - samples[s].x;
+                float dz = pt.y - samples[s].z;
+                float sideDot = (rights != null && s < rights.Length) ? (dx * rights[s].x + dz * rights[s].z) : 0f;
+                int sideSign = sideDot >= 0f ? 1 : -1;
+                float extra = samples[s].y > FlyoverThresholdY ? 3.5f : FootpathOuterMargin + 0.6f;
+                float minClear = GetSideOuterExtent(baked, s, sideSign) + extra;
+                if (dx * dx + dz * dz < minClear * minClear)
+                {
+                    return false;
+                }
+            }
+
+            if (subRoadStubs != null)
+            {
+                for (int s = 0; s < subRoadStubs.Count; s++)
+                {
+                    SubRoadStub stub = subRoadStubs[s];
+                    float minSubSq = (stub.Width * 0.5f + 1.6f) * (stub.Width * 0.5f + 1.6f);
+                    List<Vector3> sPts = stub.Points3D;
+                    for (int k = 0; k < sPts.Count - 1; k++)
+                    {
+                        Vector2 a = new Vector2(sPts[k].x, sPts[k].z);
+                        Vector2 b = new Vector2(sPts[k + 1].x, sPts[k + 1].z);
+                        if (DistancePointToSegmentSqXZ(pt, a, b) < minSubSq)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static Mesh BuildOsmFlatPadMesh(List<Vector2> outerCW, float yHeight, List<int> triScratch)
+        {
+            GeoJsonMiniParser.TriangulateClockwiseXZ(outerCW, triScratch);
+            if (triScratch.Count < 3) return null;
+
+            int n = outerCW.Count;
+            Vector3[] verts = new Vector3[n];
+            Vector3[] norms = new Vector3[n];
+            Vector2[] uvs = new Vector2[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 p = outerCW[i];
+                verts[i] = new Vector3(p.x, yHeight, p.y);
+                norms[i] = Vector3.up;
+                uvs[i] = new Vector2(p.x * 0.08f, p.y * 0.08f);
+            }
+
+            Mesh m = new Mesh();
+            m.vertices = verts;
+            m.normals = norms;
+            m.uv = uvs;
+            m.triangles = triScratch.ToArray();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        private static Mesh BuildOsmExtrudedBuildingMesh(List<Vector2> outerCW, float height, List<int> triScratch)
+        {
+            GeoJsonMiniParser.TriangulateClockwiseXZ(outerCW, triScratch);
+            if (triScratch.Count < 3) return null;
+
+            int n = outerCW.Count;
+            int totalVerts = n + n * 4;
+            Vector3[] verts = new Vector3[totalVerts];
+            Vector3[] norms = new Vector3[totalVerts];
+            Vector2[] uvs = new Vector2[totalVerts];
+            List<int> tris = new List<int>(triScratch.Count + n * 6);
+
+            // Top roof vertices [0..n-1] facing +Y via CW ear-clipped triangles
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 p = outerCW[i];
+                verts[i] = new Vector3(p.x, height, p.y);
+                norms[i] = Vector3.up;
+                uvs[i] = new Vector2(p.x * 0.12f, p.y * 0.12f);
+            }
+            for (int t = 0; t < triScratch.Count; t++)
+            {
+                tris.Add(triScratch[t]);
+            }
+
+            // Outward vertical wall quads for CW outer ring
+            float accumU = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 p0 = outerCW[i];
+                Vector2 p1 = outerCW[(i + 1) % n];
+                Vector2 edge = p1 - p0;
+                float edgeLen = edge.magnitude;
+                Vector2 dir = edgeLen > 0.0001f ? edge / edgeLen : Vector2.right;
+                Vector3 outN = new Vector3(-dir.y, 0f, dir.x);
+
+                int vBase = n + i * 4;
+                verts[vBase + 0] = new Vector3(p0.x, 0f, p0.y);
+                verts[vBase + 1] = new Vector3(p1.x, 0f, p1.y);
+                verts[vBase + 2] = new Vector3(p1.x, height, p1.y);
+                verts[vBase + 3] = new Vector3(p0.x, height, p0.y);
+
+                norms[vBase + 0] = outN;
+                norms[vBase + 1] = outN;
+                norms[vBase + 2] = outN;
+                norms[vBase + 3] = outN;
+
+                float u1 = accumU + edgeLen * 0.15f;
+                float vH = height * 0.15f;
+                uvs[vBase + 0] = new Vector2(accumU, 0f);
+                uvs[vBase + 1] = new Vector2(u1, 0f);
+                uvs[vBase + 2] = new Vector2(u1, vH);
+                uvs[vBase + 3] = new Vector2(accumU, vH);
+                accumU = u1;
+
+                AddQuad(tris, vBase + 0, vBase + 1, vBase + 2, vBase + 3);
+            }
+
+            Mesh m = new Mesh();
+            m.vertices = verts;
+            m.normals = norms;
+            m.uv = uvs;
+            m.triangles = tris.ToArray();
+            m.RecalculateBounds();
+            return m;
         }
 
         private static void AddJunctionBarricadesToBuckets(
@@ -2863,7 +4195,7 @@ namespace KalyanRush.Editor
                 float tNorm = d / totalLen;
                 byte sectorId = config.EvaluateSectorAtT(tNorm);
                 baked.EvaluateCorridorAtDistance(d, out Vector3 pos, out Vector3 tan, out Vector3 right, out float leftW, out float rightW, out float divW, out _);
-                if (pos.y > FlyoverThresholdY || sectorId == 2)
+                if (pos.y > FlyoverThresholdY)
                 {
                     d += 14.0f;
                     continue;
@@ -3119,38 +4451,62 @@ namespace KalyanRush.Editor
             Dictionary<Material, List<CombineInstance>> buckets,
             List<Mesh> tempMeshes)
         {
+            const float spatialTileMeters = 300.0f;
             int chunkTotal = 0;
+            Dictionary<long, List<CombineInstance>> cellMap = new Dictionary<long, List<CombineInstance>>(64);
+            List<CombineInstance> currentChunk = new List<CombineInstance>(128);
+
             foreach (KeyValuePair<Material, List<CombineInstance>> kvp in buckets)
             {
                 Material mat = kvp.Key;
                 List<CombineInstance> items = kvp.Value;
                 if (mat == null || items.Count == 0) continue;
 
-                List<CombineInstance> currentChunk = new List<CombineInstance>(items.Count);
-                int currentVerts = 0;
-                int subIdx = 0;
-
+                cellMap.Clear();
                 for (int i = 0; i < items.Count; i++)
                 {
-                    int vCount = items[i].mesh != null ? items[i].mesh.vertexCount : 0;
-                    if (vCount == 0) continue;
+                    Mesh mesh = items[i].mesh;
+                    if (mesh == null || mesh.vertexCount == 0) continue;
 
-                    if (currentChunk.Count > 0 && currentVerts + vCount > MaxCombineVertsPerChunk)
+                    Vector3 c = mesh.bounds.center;
+                    int gx = Mathf.FloorToInt(c.x / spatialTileMeters);
+                    int gz = Mathf.FloorToInt(c.z / spatialTileMeters);
+                    long key = ((long)gx << 32) ^ (uint)gz;
+                    if (!cellMap.TryGetValue(key, out List<CombineInstance> cellList))
+                    {
+                        cellList = new List<CombineInstance>(32);
+                        cellMap[key] = cellList;
+                    }
+                    cellList.Add(items[i]);
+                }
+
+                int subIdx = 0;
+                foreach (KeyValuePair<long, List<CombineInstance>> cellKvp in cellMap)
+                {
+                    List<CombineInstance> cellItems = cellKvp.Value;
+                    currentChunk.Clear();
+                    int currentVerts = 0;
+
+                    for (int i = 0; i < cellItems.Count; i++)
+                    {
+                        int vCount = cellItems[i].mesh.vertexCount;
+                        if (currentChunk.Count > 0 && currentVerts + vCount > MaxCombineVertsPerChunk)
+                        {
+                            CreateCombinedChunkObject(combinedRoot, mat, subIdx++, currentChunk);
+                            chunkTotal++;
+                            currentChunk.Clear();
+                            currentVerts = 0;
+                        }
+
+                        currentChunk.Add(cellItems[i]);
+                        currentVerts += vCount;
+                    }
+
+                    if (currentChunk.Count > 0)
                     {
                         CreateCombinedChunkObject(combinedRoot, mat, subIdx++, currentChunk);
                         chunkTotal++;
-                        currentChunk.Clear();
-                        currentVerts = 0;
                     }
-
-                    currentChunk.Add(items[i]);
-                    currentVerts += vCount;
-                }
-
-                if (currentChunk.Count > 0)
-                {
-                    CreateCombinedChunkObject(combinedRoot, mat, subIdx, currentChunk);
-                    chunkTotal++;
                 }
             }
 
@@ -3283,6 +4639,9 @@ namespace KalyanRush.Editor
                 Vector3 camPos = scootyPos - flatFwd * 5.8f + Vector3.up * 2.55f;
                 Vector3 lookTarget = scootyPos + flatFwd * 3.5f + Vector3.up * 1.05f;
                 mainCam.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation((lookTarget - camPos).normalized, Vector3.up));
+                mainCam.useOcclusionCulling = false;
+                if (mainCam.farClipPlane > 480f) mainCam.farClipPlane = 480f;
+                EditorUtility.SetDirty(mainCam);
                 EditorUtility.SetDirty(mainCam.transform);
             }
         }
@@ -3337,6 +4696,12 @@ namespace KalyanRush.Editor
 
             AssertNoMissingSerializedRefs(motor, new[] { "_roadCenterNodesRoot" });
             AssertNoMissingSerializedRefs(localInput, Array.Empty<string>());
+
+            MonoBehaviour minimapCtrl = FindMonoBehaviourByTypeName("MinimapController");
+            if (minimapCtrl != null)
+            {
+                AssertNoMissingSerializedRefs(minimapCtrl, Array.Empty<string>());
+            }
         }
 
         private static MonoBehaviour FindMonoBehaviourByTypeName(string typeName, GameObject preferOn = null)

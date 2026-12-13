@@ -24,6 +24,21 @@ namespace KalyanRush.Core
 
         public bool IsPaused { get; set; }
 
+        private void Awake()
+        {
+#if UNITY_EDITOR || UNITY_STANDALONE_WIN
+            // Cap D3D12 queued frames to 1 with vSyncCount=1 so WaitForLastPresentation never escalates into single-digit freezes.
+            if (QualitySettings.maxQueuedFrames != 1)
+            {
+                QualitySettings.maxQueuedFrames = 1;
+            }
+            if (QualitySettings.vSyncCount == 0)
+            {
+                QualitySettings.vSyncCount = 1;
+            }
+#endif
+        }
+
         public void Register(ITickable tickable)
         {
             RegisterInternal(tickable, _isTicking, _tickables, _pendingAddTickables, _pendingRemoveTickables);

@@ -17,178 +17,458 @@ MonoBehaviour:
   TrackScale: 1
   Nodes:
   - NormalizedT: 0
-    LeftCarriagewayWidth: 9.5
-    RightCarriagewayWidth: 9.5
-    DividerWidth: 2.5
-    DividerHeight: 0.35
-    ElevationMeters: 0
-    IsFlyover: 0
-  - NormalizedT: 0.06
-    LeftCarriagewayWidth: 10.75
-    RightCarriagewayWidth: 10.75
-    DividerWidth: 2.5
-    DividerHeight: 0.35
-    ElevationMeters: 0
-    IsFlyover: 0
-  - NormalizedT: 0.112
-    LeftCarriagewayWidth: 9.5
-    RightCarriagewayWidth: 9.5
-    DividerWidth: 2.5
-    DividerHeight: 0.35
-    ElevationMeters: 0
-    IsFlyover: 0
-  - NormalizedT: 0.12
-    LeftCarriagewayWidth: 10.5
-    RightCarriagewayWidth: 10.5
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
     DividerWidth: 0
     DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.142
-    LeftCarriagewayWidth: 10.5
-    RightCarriagewayWidth: 10.5
+  - NormalizedT: 0.004209798
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
     DividerWidth: 0
     DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.152
-    LeftCarriagewayWidth: 9.25
-    RightCarriagewayWidth: 9.25
-    DividerWidth: 2.5
-    DividerHeight: 0.35
+  - NormalizedT: 0.0064881844
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 4
+    DividerHeight: 0.75
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.245
-    LeftCarriagewayWidth: 9
-    RightCarriagewayWidth: 9
-    DividerWidth: 2.5
-    DividerHeight: 0.35
+  - NormalizedT: 0.011047514
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.4244347
+    DividerHeight: 0.75
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.258
-    LeftCarriagewayWidth: 10
-    RightCarriagewayWidth: 10
+  - NormalizedT: 0.02972537
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.7625217
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.0506812
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.6967793
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.057666812
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.6564693
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.073963836
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 4
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.076288246
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
     DividerWidth: 0
     DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.28
-    LeftCarriagewayWidth: 10
-    RightCarriagewayWidth: 10
+  - NormalizedT: 0.08093672
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
     DividerWidth: 0
     DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.292
-    LeftCarriagewayWidth: 8.5
-    RightCarriagewayWidth: 8.5
-    DividerWidth: 2.5
+  - NormalizedT: 0.08326207
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 4
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.16701582
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.82995033
     DividerHeight: 0.35
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.34
-    LeftCarriagewayWidth: 8.25
-    RightCarriagewayWidth: 8.25
-    DividerWidth: 1.5
+  - NormalizedT: 0.24621171
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.4481745
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.26484933
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.59883213
     DividerHeight: 0.35
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.39
-    LeftCarriagewayWidth: 7
-    RightCarriagewayWidth: 7
-    DividerWidth: 0.5
-    DividerHeight: 0.35
+  - NormalizedT: 0.34151632
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.4528503
+    DividerHeight: 0.75
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.45
-    LeftCarriagewayWidth: 7.75
-    RightCarriagewayWidth: 7.75
-    DividerWidth: 0.5
-    DividerHeight: 0.35
+  - NormalizedT: 0.3438585
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.0528202
+    DividerHeight: 0.75
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.56
-    LeftCarriagewayWidth: 7
-    RightCarriagewayWidth: 7
-    DividerWidth: 0.5
-    DividerHeight: 0.35
-    ElevationMeters: 0
-    IsFlyover: 0
-  - NormalizedT: 0.594
-    LeftCarriagewayWidth: 7.5
-    RightCarriagewayWidth: 7.5
-    DividerWidth: 0.5
-    DividerHeight: 0.35
-    ElevationMeters: 0
-    IsFlyover: 0
-  - NormalizedT: 0.602
-    LeftCarriagewayWidth: 8.5
-    RightCarriagewayWidth: 8.5
+  - NormalizedT: 0.34619275
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
     DividerWidth: 0
     DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.622
-    LeftCarriagewayWidth: 8.5
-    RightCarriagewayWidth: 8.5
+  - NormalizedT: 0.35694242
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
     DividerWidth: 0
     DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.632
-    LeftCarriagewayWidth: 8.6
-    RightCarriagewayWidth: 8.6
-    DividerWidth: 0.8
+  - NormalizedT: 0.3595965
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 4
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.36420694
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.9952555
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.37814566
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.6856041
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.3851247
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.793432
     DividerHeight: 0.55
     ElevationMeters: 0
     IsFlyover: 0
-  - NormalizedT: 0.66
-    LeftCarriagewayWidth: 8.6
-    RightCarriagewayWidth: 8.6
-    DividerWidth: 0.8
-    DividerHeight: 0.85
+  - NormalizedT: 0.403755
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.7751894
+    DividerHeight: 0.75
     ElevationMeters: 0
-    IsFlyover: 1
-  - NormalizedT: 0.73
-    LeftCarriagewayWidth: 8.6
-    RightCarriagewayWidth: 8.6
-    DividerWidth: 0.8
-    DividerHeight: 0.85
-    ElevationMeters: 8.5
-    IsFlyover: 1
-  - NormalizedT: 0.88
-    LeftCarriagewayWidth: 8.6
-    RightCarriagewayWidth: 8.6
-    DividerWidth: 0.8
-    DividerHeight: 0.85
-    ElevationMeters: 8.5
-    IsFlyover: 1
-  - NormalizedT: 0.95
-    LeftCarriagewayWidth: 8.6
-    RightCarriagewayWidth: 8.6
-    DividerWidth: 0.8
-    DividerHeight: 0.85
+    IsFlyover: 0
+  - NormalizedT: 0.45956153
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 4
+    DividerHeight: 0.75
     ElevationMeters: 0
-    IsFlyover: 1
-  - NormalizedT: 0.968
-    LeftCarriagewayWidth: 9.25
-    RightCarriagewayWidth: 9.25
-    DividerWidth: 2
+    IsFlyover: 0
+  - NormalizedT: 0.4620103
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.46688002
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.46938035
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.49026155
     DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.48832387
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.3617897
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.49527293
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.45
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.52316374
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.45
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.53479314
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.8760881
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.5417848
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.5661716
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.55109864
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.4430866
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.57207304
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.6473904
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.583783
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.7109346
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.5907887
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.74151516
+    DividerHeight: 0.35
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.6024377
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.6857843
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.6117342
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.4126034
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.64200896
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.3464384
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.65127647
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.4535074
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.6675912
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.1596947
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.6951551
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.880763
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.75924116
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 4
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 1
+  - NormalizedT: 0.7813154
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.2105894
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.7902416
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.4043856
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.7994481
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0.66498184
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.8156429
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.6681938
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.8226399
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.6072245
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.82962584
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.5077343
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.843431
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.7329226
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.8642056
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.810872
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.89413273
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.4767303
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.91424716
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.8628273
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.91517544
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.8628273
+    DividerHeight: 0.75
+    ElevationMeters: 8.5
+    IsFlyover: 1
+  - NormalizedT: 0.93724966
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.749774
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 1
+  - NormalizedT: 0.94925153
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 2.8269434
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.9586169
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.0853643
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.9677185
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 1.7899561
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.97696114
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 3.581295
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.9932845
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 4
+    DividerHeight: 0.75
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.9955548
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.99793625
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0
+    DividerHeight: 0
+    ElevationMeters: 0
+    IsFlyover: 0
+  - NormalizedT: 0.9999
+    LeftCarriagewayWidth: 8
+    RightCarriagewayWidth: 8
+    DividerWidth: 0
+    DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
   Sector1EndT: 0.34
   NarrowStartT: 0.39
   NarrowEndT: 0.6
-  Sector2EndT: 0.63
-  FlyoverEndT: 0.96
+  Sector2EndT: 0.75
+  FlyoverEndT: 0.94073504
   Sector1WidthMeters: 14
   Sector2NarrowWidthMeters: 9.2
   FlyoverApproachWidthMeters: 14.5
-  FlyoverClimbStartT: 0.66
-  FlyoverDeckStartT: 0.73
-  FlyoverDeckEndT: 0.88
-  FlyoverDescentEndT: 0.95
+  FlyoverClimbStartT: 0.75924116
+  FlyoverDeckStartT: 0.7813153
+  FlyoverDeckEndT: 0.91517544
+  FlyoverDescentEndT: 0.9372496
   FlyoverElevationMeters: 8.5
   PierSpacingMeters: 25
   CorridorRadiusMeters: 65

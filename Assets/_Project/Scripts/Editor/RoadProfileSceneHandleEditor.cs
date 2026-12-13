@@ -63,14 +63,22 @@ namespace KalyanRush.Editor
             }
 
             EditorGUILayout.Space(4);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("1. Auto-Derive Spine & Widths", GUILayout.Height(28)))
+            {
+                AutoDeriveAndRepaint();
+            }
             if (GUILayout.Button("Rebuild & Save Road Now", GUILayout.Height(28)))
             {
                 RebuildAndSaveNow(handle);
             }
+            EditorGUILayout.EndHorizontal();
         }
 
         private void OnSceneGUI()
         {
+            if (Application.isPlaying) return;
+
             RoadProfileSceneHandle handle = (RoadProfileSceneHandle)target;
             if (handle == null) return;
 
@@ -222,7 +230,7 @@ namespace KalyanRush.Editor
             }
 
             Handles.BeginGUI();
-            GUILayout.BeginArea(new Rect(14f, 14f, 260f, 198f), _panelStyle);
+            GUILayout.BeginArea(new Rect(14f, 14f, 355f, 206f), _panelStyle);
             GUILayout.Label("Kalyan 4-Lane Profile Handles", _headerStyle);
 
             int nodeCount = cfg.Nodes != null ? cfg.Nodes.Count : 0;
@@ -266,10 +274,16 @@ namespace KalyanRush.Editor
             GUI.enabled = true;
 
             GUILayout.Space(4);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("1. Auto-Derive Spine & Widths", GUILayout.Height(26)))
+            {
+                AutoDeriveAndRepaint();
+            }
             if (GUILayout.Button("Rebuild & Save Road Now", GUILayout.Height(26)))
             {
                 RebuildAndSaveNow(handle);
             }
+            GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
             Handles.EndGUI();
@@ -327,6 +341,16 @@ namespace KalyanRush.Editor
             cfg.Nodes[index] = node;
             EditorUtility.SetDirty(cfg);
             SceneView.RepaintAll();
+        }
+
+        private static void AutoDeriveAndRepaint()
+        {
+            EditorApplication.delayCall += () =>
+            {
+                string summary = KalyanMapRebuilder.AutoDeriveSpineAndWidthsFromDualLanes();
+                Debug.Log("[RoadProfileSceneHandleEditor] " + summary);
+                SceneView.RepaintAll();
+            };
         }
 
         private static void RebuildAndSaveNow(RoadProfileSceneHandle handle)
