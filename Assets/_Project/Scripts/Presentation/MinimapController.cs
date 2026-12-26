@@ -20,6 +20,7 @@ namespace KalyanRush.Presentation
         [SerializeField] private MinimapDataSO mapData;
         [SerializeField] private Transform playerTransform;
         [SerializeField] private ScootyMotor playerMotor;
+        [SerializeField] private CompetitorSpawner competitorSpawner;
 
         [Header("UI References")]
         [SerializeField] private RectTransform mapContainerRect;
@@ -35,6 +36,7 @@ namespace KalyanRush.Presentation
 
         [Header("Tuning")]
         [SerializeField] private bool startInOverviewMode;
+        [SerializeField, Range(6f, 20f)] private float competitorMarkerSize = 11f;
         [SerializeField, Range(120f, 600f)] private float lowSpeedVisibleMeters = 280f;
         [SerializeField, Range(200f, 900f)] private float highSpeedVisibleMeters = 480f;
         [SerializeField, Range(20f, 220f)] private float maxSpeedForZoomKmh = 140f;
@@ -44,11 +46,20 @@ namespace KalyanRush.Presentation
 
         private readonly bool[] _markerActive = new bool[MaxMarkers];
         private readonly Vector3[] _markerWorldPositions = new Vector3[MaxMarkers];
+        private readonly int[] _competitorMarkerHandles = new int[MaxMarkers];
+        private bool _competitorHandlesInitialized;
         private bool _isOverviewMode;
         private float _currentZoom = 1f;
         private bool _registered;
 
         public bool IsOverviewMode => _isOverviewMode;
+
+        public void BindPlayerTarget(Transform player, ScootyMotor motor)
+        {
+            playerTransform = player;
+            playerMotor = motor;
+            RefreshMinimap(0f, true);
+        }
 
         private void Awake()
         {
@@ -58,6 +69,13 @@ namespace KalyanRush.Presentation
             {
                 _simulationRunner = FindFirstObjectByType<SimulationRunner>(FindObjectsInactive.Include);
             }
+
+            if (competitorSpawner == null)
+            {
+                competitorSpawner = FindFirstObjectByType<CompetitorSpawner>(FindObjectsInactive.Include);
+            }
+
+            EnsureCompetitorHandlesInitialized();
 
             if (mapData != null)
             {
@@ -124,7 +142,67 @@ namespace KalyanRush.Presentation
                 return;
             }
 
+            RefreshCompetitorMarkers();
             RefreshMinimap(dt, false);
+        }
+
+        private void EnsureCompetitorHandlesInitialized()
+        {
+            if (_competitorHandlesInitialized) return;
+            for (int i = 0; i < MaxMarkers; i++)
+            {
+                _competitorMarkerHandles[i] = -1;
+            }
+            _competitorHandlesInitialized = true;
+        }
+
+        private void RefreshCompetitorMarkers()
+        {
+            if (!_competitorHandlesInitialized)
+            {
+                EnsureCompetitorHandlesInitialized();
+            }
+
+            int activeCount = competitorSpawner != null ? competitorSpawner.SpawnedCount : 0;
+            if (activeCount > MaxMarkers) activeCount = MaxMarkers;
+
+            for (int i = 0; i < MaxMarkers; i++)
+            {
+                if (i < activeCount && competitorSpawner.TryGetCompetitorMarker(i, out Vector3 worldPos, out Color bodyColor))
+                {
+                    int handle = _competitorMarkerHandles[i];
+                    if (handle < 0 || !_markerActive[handle])
+                    {
+                        handle = RegisterMarker(bodyColor, competitorMarkerSize);
+                        _competitorMarkerHandles[i] = handle;
+                    }
+                    else if (markerImages != null && handle < markerImages.Length && markerImages[handle] != null)
+                    {
+                        Color current = markerImages[handle].color;
+                        if (Mathf.Abs(current.r - bodyColor.r) > 0.01f ||
+                            Mathf.Abs(current.g - bodyColor.g) > 0.01f ||
+                            Mathf.Abs(current.b - bodyColor.b) > 0.01f)
+                        {
+                            bodyColor.a = 1f;
+                            markerImages[handle].color = bodyColor;
+                        }
+                    }
+
+                    if (handle >= 0)
+                    {
+                        UpdateMarkerPosition(handle, worldPos);
+                    }
+                }
+                else
+                {
+                    int handle = _competitorMarkerHandles[i];
+                    if (handle >= 0)
+                    {
+                        UnregisterMarker(handle);
+                        _competitorMarkerHandles[i] = -1;
+                    }
+                }
+            }
         }
 
         public void ToggleMode()
@@ -191,6 +269,19 @@ namespace KalyanRush.Presentation
             }
 
             _markerWorldPositions[handle] = worldPos;
+        }
+
+        public void UpdateMarkerColor(int handle, Color color)
+        {
+            if ((uint)handle >= MaxMarkers || !_markerActive[handle])
+            {
+                return;
+            }
+
+            if (markerImages != null && handle < markerImages.Length && markerImages[handle] != null)
+            {
+                markerImages[handle].color = color;
+            }
         }
 
         public void UnregisterMarker(int handle)

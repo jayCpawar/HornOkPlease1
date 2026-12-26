@@ -4,9 +4,15 @@
   "references": [
     "KalyanRush.Core",
     "KalyanRush.Simulation",
+    "KalyanRush.Presentation",
+    "KalyanRush.Networking",
+    "Unity.Netcode.Runtime",
+    "Unity.Networking.Transport",
+    "Unity.Services.Multiplayer",
     "Unity.Splines",
     "Unity.Mathematics",
-    "Unity.TextMeshPro"
+    "Unity.TextMeshPro",
+    "Unity.RenderPipelines.Core.Runtime"
   ],
   "includePlatforms": [
     "Editor"

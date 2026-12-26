@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0893cba149b77d54ba1c757bd44f1e07, type: 3}
+  m_Name: GameFeelConfig
+  m_EditorClassIdentifier: KalyanRush.Presentation::KalyanRush.Presentation.GameFeelConfigSO
+  TraumaDecayPerSecond: 1.65
+  MaxTranslationOffset: 0.28
+  MaxRollDeg: 2.6
+  PerlinFrequency: 22
+  BoostMicroRumbleTrauma: 0.16
+  BoostMicroRumbleFrequency: 34
+  LightImpactTrauma: 0.3
+  HeavyImpactTrauma: 0.78
+  LightImpactSpeed: 5
+  HeavyImpactSpeed: 16
+  CompetitorImpactTraumaBonus: 0.14
+  RecoilDistance: 0.42
+  RecoilSpringStiffness: 180
+  RecoilSpringDamping: 18
+  HeavyImpactRecoilThreshold: 0.45
+  VignetteFlashColor: {r: 0.92, g: 0.18, b: 0.14, a: 1}
+  VignetteFlashHeavyColor: {r: 1, g: 0.94, b: 0.9, a: 1}
+  VignettePeakAlpha: 0.42
+  VignetteDuration: 0.28
+  ChassisWobbleDeg: 10.5
+  ChassisWobbleDuration: 0.34
+  ChassisWobbleFrequency: 24
+  ChassisWobbleLateralOffset: 0.08
+  DirectionalImpactOffset: 0.22
+  DirectionalImpactDecay: 14
+  MicroHitStopDuration: 0.05
+  MicroHitStopJoltOffset: 0.045
+  MicroHitStopRollDeg: 3.5
+  BaseFov: 60
+  MaxSpeedFovKick: 6.5
+  BoostFovExtraPush: 6.5
+  FovSmoothSpeed: 7
+  DriftRollDeg: 3
+  DriftPullbackDistance: 0.32
+  DriftSmoothSpeed: 6.5
+  _enableInternalNearMiss: 0
+  NearMissRadius: 3.2
+  NearMissMinSpeedKmh: 70
+  NearMissFovPulse: 2.8
+  NearMissPulseDuration: 0.24
+  NearMissCooldownSeconds: 0.55
+  NearMissTrauma: 0.18
+  VictoryBlendDuration: 0.95
+  VictoryOrbitSpeedDegPerSec: 24
+  VictoryOrbitRadius: 5.4
+  VictoryOrbitHeight: 2.15
+  VictoryLookHeightOffset: 0.95
+  VictoryFov: 54

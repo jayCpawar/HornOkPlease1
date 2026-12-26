@@ -137,4 +137,153 @@ body,
   #unity-canvas {
     pointer-events: none;
   }
+
+  #fullscreen-btn {
+    display: none !important;
+  }
+}
+
+/* Re-enter fullscreen pill (shown only after TAP TO PLAY when not in fullscreen) */
+#fullscreen-btn {
+  display: none;
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4000;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid rgba(0, 229, 255, 0.65);
+  border-radius: 999px;
+  background: rgba(13, 18, 28, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #e6f9ff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 0 12px rgba(0, 229, 255, 0.22);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#fullscreen-btn.visible {
+  display: inline-flex;
+}
+
+#fullscreen-btn:active {
+  transform: translateX(-50%) scale(0.95);
+  background: rgba(0, 229, 255, 0.22);
+}
+
+#fullscreen-btn.pulse {
+  animation: fsPulse 0.9s ease-in-out 3;
+}
+
+@keyframes fsPulse {
+  0%, 100% {
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 0 10px rgba(0, 229, 255, 0.25);
+    border-color: rgba(0, 229, 255, 0.65);
+  }
+  50% {
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5), 0 0 20px rgba(245, 184, 46, 0.65);
+    border-color: rgba(245, 184, 46, 0.95);
+  }
+}
+
+/* Exit confirmation modal (triggered by Back button after exiting fullscreen) */
+#exit-confirm-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: rgba(6, 9, 14, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: all;
+}
+
+#exit-confirm-overlay.visible {
+  display: flex;
+}
+
+.exit-card {
+  width: min(380px, 90vw);
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(24, 30, 42, 0.96), rgba(14, 18, 26, 0.98));
+  border: 1px solid rgba(245, 184, 46, 0.55);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  color: #f4f6fb;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.exit-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #f5b82e;
+}
+
+.exit-message {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #c8d0dc;
+}
+
+.exit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.exit-btn {
+  flex: 1 1 130px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: none;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.exit-btn-primary {
+  background: linear-gradient(135deg, #f5b82e, #ff7a00);
+  color: #0d0f14;
+}
+
+.exit-btn-secondary {
+  background: rgba(0, 229, 255, 0.14);
+  color: #7eeeff;
+  border: 1px solid rgba(0, 229, 255, 0.55);
+}
+
+.exit-btn-danger {
+  background: rgba(45, 50, 58, 0.9);
+  color: #e6d5b8;
+  border: 1px solid rgba(255, 107, 26, 0.55);
+}
+
+.exit-btn:active {
+  transform: scale(0.97);
+}
+
+.exit-btn.hidden {
+  display: none;
 }

@@ -26,7 +26,7 @@ namespace KalyanRush.Presentation
         private const float TriggerThreshold = 0.08f;
 
         private const float DriftMinSpeedRatio = 0.40f;
-        private const float DriftSustainMinSpeedRatio = 0.30f;
+        private const float DriftSustainMinSpeedRatio = 0.16f;
         private const float ReverseSpeedThresholdKmh = 5.0f;
         private const float StandstillSpeedThresholdKmh = 1.2f;
         private const float BackToDriftBufferSeconds = 0.15f;
@@ -39,7 +39,7 @@ namespace KalyanRush.Presentation
         [SerializeField] private ScootyMotor _motor;
         [SerializeField] private bool _touchAutoAccelerate = false;
         [SerializeField] private bool _desktopAutoAccelerate = false;
-        [SerializeField] private bool allowDebugHotkeys = true;
+        [SerializeField] private bool allowDebugHotkeys = false;
 
         private readonly TouchInputBuffer _touchBuffer = new TouchInputBuffer();
 
@@ -50,6 +50,7 @@ namespace KalyanRush.Presentation
         private bool _touchActivityPending;
         private float _touchModeHoldTimer;
         private bool _wasDebugBoostComboHeld;
+        private bool _wasRespawnKeyHeld;
 
         // Touch contextual state machine fields (zero-GC value types)
         private bool _touchDriftLatched;
@@ -96,6 +97,10 @@ namespace KalyanRush.Presentation
                 {
                     RegisterWithRunner();
                 }
+            }
+            else if (isActiveAndEnabled && !_isRegistered && _simulationRunner != null)
+            {
+                RegisterWithRunner();
             }
         }
 
@@ -190,22 +195,35 @@ namespace KalyanRush.Presentation
         private void OnDisable()
         {
             _wasDebugBoostComboHeld = false;
+            _wasRespawnKeyHeld = false;
             ClearTouchState();
             UnregisterFromRunner();
         }
 
         public void Tick(float dt)
         {
-            if (allowDebugHotkeys && _motor != null)
+            if (_motor != null)
             {
                 Keyboard kb = Keyboard.current;
-                bool comboHeld = kb != null && kb.jKey.isPressed && kb.kKey.isPressed;
-                if (comboHeld && !_wasDebugBoostComboHeld)
+                bool respawnHeld = kb != null && kb.rKey.isPressed;
+                if (respawnHeld && !_wasRespawnKeyHeld)
                 {
-                    _motor.SetDebugUnlimitedBoost(!_motor.IsDebugUnlimitedBoostActive);
+                    _motor.RequestRespawn();
                 }
+                _wasRespawnKeyHeld = respawnHeld;
 
-                _wasDebugBoostComboHeld = comboHeld;
+#if UNITY_EDITOR
+                if (allowDebugHotkeys)
+                {
+                    bool comboHeld = kb != null && kb.jKey.isPressed && kb.kKey.isPressed;
+                    if (comboHeld && !_wasDebugBoostComboHeld)
+                    {
+                        _motor.SetDebugUnlimitedBoost(!_motor.IsDebugUnlimitedBoostActive);
+                    }
+
+                    _wasDebugBoostComboHeld = comboHeld;
+                }
+#endif
             }
 
             if (_touchActivityPending || _touchBuffer.AnyHeld)
@@ -269,6 +287,19 @@ namespace KalyanRush.Presentation
             float boostAmount = _motor != null ? _motor.Telemetry.BoostAmount : 0f;
 
             float steer = Mathf.Clamp(_touchBuffer.SteerAxis, -1f, 1f);
+            if (GameSettingsManager.TouchDriving == TouchDrivingMode.Tilt && UnityEngine.InputSystem.Accelerometer.current != null)
+            {
+                float accelX = UnityEngine.InputSystem.Accelerometer.current.acceleration.ReadValue().x;
+                float deadzone = 0.08f;
+                if (Mathf.Abs(accelX) > deadzone)
+                {
+                    steer = Mathf.Clamp((accelX - Mathf.Sign(accelX) * deadzone) * 2.4f, -1f, 1f);
+                }
+                else
+                {
+                    steer = 0f;
+                }
+            }
             bool hasSteer = Mathf.Abs(steer) > 0.1f;
 
             bool forwardHeld = _touchBuffer.ForwardHeld || _touchAutoAccelerate;
@@ -438,7 +469,7 @@ namespace KalyanRush.Presentation
             if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) steer -= 1f;
 
             bool drift = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
-            bool boost = keyboard.spaceKey.isPressed;
+            bool boost = keyboard.spaceKey.isPressed || keyboard.nKey.isPressed;
 
             return new ScootyInputState(steer, throttle, brake, reverse, drift, boost);
         }

@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cc480859e5206984e9752e8df98b2dc9, type: 3}
+  m_Name: Archetype_06_Shadow
+  m_EditorClassIdentifier: KalyanRush.Simulation::KalyanRush.Simulation.CompetitorArchetypeSO
+  displayName: Shadow
+  archetypeId: 5
+  primaryBodyColor: {r: 0.1, g: 0.56, b: 0.62, a: 1}
+  basePaceScale: 0.99
+  cornerAggression: 0.58
+  overtakeDesire: 0.65
+  pickupAffinity: 0.18
+  raceLineWeight: 0.52
+  scavengeWeight: 0.1
+  ramWeight: 0.08
+  blockWeight: 0.1
+  nemesisWeight: 0.22
+  draftWeight: 1.15
+  closerWeight: 0.35
+  daredevilWeight: 0.16
+  saboteurWeight: 0.08
+  bruiserAggroRadius: 15
+  gatekeeperBlockRadius: 10.5
+  nemesisGrudgeDuration: 16
+  closerSprintProgress: 0.72
+  hazardCooldown: 8
+  pickupScanDistance: 38
+  draftDistanceMin: 5
+  draftDistanceMax: 20
+  motiveCommitSeconds: 1.75
+  hysteresisBonus: 0.2

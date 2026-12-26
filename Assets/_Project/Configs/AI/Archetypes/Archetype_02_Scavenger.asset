@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cc480859e5206984e9752e8df98b2dc9, type: 3}
+  m_Name: Archetype_02_Scavenger
+  m_EditorClassIdentifier: KalyanRush.Simulation::KalyanRush.Simulation.CompetitorArchetypeSO
+  displayName: Scavenger
+  archetypeId: 1
+  primaryBodyColor: {r: 0.12, g: 0.74, b: 0.42, a: 1}
+  basePaceScale: 0.99
+  cornerAggression: 0.45
+  overtakeDesire: 0.5
+  pickupAffinity: 0.98
+  raceLineWeight: 0.55
+  scavengeWeight: 1.05
+  ramWeight: 0.08
+  blockWeight: 0.12
+  nemesisWeight: 0.2
+  draftWeight: 0.22
+  closerWeight: 0.18
+  daredevilWeight: 0.15
+  saboteurWeight: 0.1
+  bruiserAggroRadius: 15.5
+  gatekeeperBlockRadius: 11.5
+  nemesisGrudgeDuration: 16
+  closerSprintProgress: 0.7
+  hazardCooldown: 7.5
+  pickupScanDistance: 42
+  draftDistanceMin: 5
+  draftDistanceMax: 18
+  motiveCommitSeconds: 1.65
+  hysteresisBonus: 0.18

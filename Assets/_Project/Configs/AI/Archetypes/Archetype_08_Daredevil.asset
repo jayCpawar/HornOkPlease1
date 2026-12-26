@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cc480859e5206984e9752e8df98b2dc9, type: 3}
+  m_Name: Archetype_08_Daredevil
+  m_EditorClassIdentifier: KalyanRush.Simulation::KalyanRush.Simulation.CompetitorArchetypeSO
+  displayName: Daredevil
+  archetypeId: 7
+  primaryBodyColor: {r: 0.58, g: 0.86, b: 0.12, a: 1}
+  basePaceScale: 1.03
+  cornerAggression: 0.96
+  overtakeDesire: 0.92
+  pickupAffinity: 0.28
+  raceLineWeight: 0.48
+  scavengeWeight: 0.18
+  ramWeight: 0.18
+  blockWeight: 0.08
+  nemesisWeight: 0.26
+  draftWeight: 0.24
+  closerWeight: 0.2
+  daredevilWeight: 1.1
+  saboteurWeight: 0.1
+  bruiserAggroRadius: 16
+  gatekeeperBlockRadius: 10.5
+  nemesisGrudgeDuration: 16
+  closerSprintProgress: 0.7
+  hazardCooldown: 7.5
+  pickupScanDistance: 38
+  draftDistanceMin: 5
+  draftDistanceMax: 18
+  motiveCommitSeconds: 1.55
+  hysteresisBonus: 0.18

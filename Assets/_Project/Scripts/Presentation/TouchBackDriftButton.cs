@@ -82,6 +82,14 @@ namespace KalyanRush.Presentation
             }
         }
 
+        public void BindInput(LocalScootyInput localInput, ScootyMotor motor)
+        {
+            ReleasePointer();
+            _localInput = localInput;
+            _motor = motor;
+            _buffer = _localInput != null ? _localInput.TouchBuffer : null;
+        }
+
         private void Awake()
         {
             if (_buffer == null && _localInput != null)

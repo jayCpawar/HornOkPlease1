@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 20ed4d9b89fb3674e94019b68b8a9087, type: 3}
+  m_Name: AudioCueLibrary
+  m_EditorClassIdentifier: KalyanRush.Presentation::KalyanRush.Presentation.Audio.AudioCueLibrarySO
+  menuGrooveBgm: {fileID: 8300000, guid: 7133ce1871881ee4b8bbd822b605a191, type: 3}
+  arcadeRaceBgm: {fileID: 8300000, guid: 88b982ec3590f6d40bfe1ac8e3226310, type: 3}
+  menuBgmGain: 0.82
+  raceBgmGain: 0.82
+  urbanTrafficAmbience: {fileID: 8300000, guid: 3492f5ec473a53843a7a1e59e1f992e7, type: 3}
+  ambienceGain: 0.38
+  scootyEngineLoop: {fileID: 8300000, guid: e3d756b26ffd3064b9f4f54d407a9c6b, type: 3}
+  windRushLoop: {fileID: 8300000, guid: a38651436da707842b4540865fbf0804, type: 3}
+  driftScreechLoop: {fileID: 8300000, guid: d6ac058cf997e6f4eb4b7c72cdd517ec, type: 3}
+  boostIgnition: {fileID: 8300000, guid: 2d2d9db23252af2458e5f1aadd998a5d, type: 3}
+  boostSustainLoop: {fileID: 8300000, guid: fbe988fd6974b5746806b560f4d29569, type: 3}
+  playerEngineGain: 0.72
+  aiEngineGain: 0.42
+  engineIdlePitch: 0.78
+  engineTopPitch: 1.68
+  engineBoostPitchLift: 0.14
+  windRushMaxGain: 0.45
+  driftScreechMaxGain: 0.65
+  boostIgnitionGain: 0.85
+  boostSustainGain: 0.62
+  crashScrapeVariations:
+  - {fileID: 8300000, guid: be6a9c6a01037bd40948292ba7cc87c0, type: 3}
+  - {fileID: 8300000, guid: 8eb6ac42a6d67c8428bd83a5913aa682, type: 3}
+  crashHeavyVariations:
+  - {fileID: 8300000, guid: e2763ab942c512d46b4e43397e94cb72, type: 3}
+  - {fileID: 8300000, guid: 9b90bac99ff950446b12800e4318b976, type: 3}
+  respawnChime: {fileID: 8300000, guid: bc09165df35f29349b3d4e63bd8c5537, type: 3}
+  nearMissWhoosh: {fileID: 8300000, guid: 35ac4a449a20ac94ea6497a5f8baffda, type: 3}
+  lightScrapeGain: 0.72
+  heavyCrashGain: 0.95
+  impactPitchJitter: 0.08
+  respawnGain: 0.82
+  nearMissGain: 0.8
+  countdownTick: {fileID: 8300000, guid: e70be14de725b954e835af91a5913ffb, type: 3}
+  countdownGo: {fileID: 8300000, guid: 3eff13c98018ead439f1374c65a93fc9, type: 3}
+  lapComplete: {fileID: 8300000, guid: 7d86c7326d76d3d48b9b98d2b3278584, type: 3}
+  finalLapStinger: {fileID: 8300000, guid: ea15a1fd97da0c44399fdf83aa57e8ab, type: 3}
+  victoryFanfare: {fileID: 8300000, guid: 8b7e00e20aabcc4479471bd95d58da64, type: 3}
+  countdownGain: 0.88
+  lapStingerGain: 0.9
+  victoryFanfareGain: 0.95
+  uiHover: {fileID: 8300000, guid: 11a41223655a7334a9fb7d1c35609787, type: 3}
+  uiClick: {fileID: 8300000, guid: 2c018cc9f41b3ef43b1857b2f7937f2d, type: 3}
+  uiPillSelect: {fileID: 8300000, guid: 1ca20456b00a76f448392303cbe50d5d, type: 3}
+  uiToggle: {fileID: 8300000, guid: 35a0eae0c960d0f4584fbb494758b752, type: 3}
+  uiSliderTick: {fileID: 8300000, guid: de5b617fd21981f4f85df055aab9e5c6, type: 3}
+  uiBack: {fileID: 8300000, guid: cf524b3d8a1fe8043929cd1c35c5e49c, type: 3}
+  uiModalOpen: {fileID: 8300000, guid: 0077f7ec93767594d8b57572fb9b4814, type: 3}
+  uiModalClose: {fileID: 8300000, guid: 8ca0c71687e1e5643896d74fd9c4f9fa, type: 3}
+  uiSfxGain: 0.75
+  uiHoverGain: 0.4

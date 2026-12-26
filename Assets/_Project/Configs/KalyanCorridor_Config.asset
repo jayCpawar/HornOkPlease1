@@ -457,6 +457,64 @@ MonoBehaviour:
     DividerHeight: 0
     ElevationMeters: 0
     IsFlyover: 0
+  Chowks:
+  - Name: Durgadi Circle
+    LinkedLandmarkName: CHHATRAPATI SHIVAJI MAHARAJ STATUE
+    NormalizedT: 0
+    Latitude: 19.246719
+    Longitude: 73.120161
+    PlazaRadiusMeters: 26
+    IslandRadiusMeters: 8
+  - Name: Lal Chowki
+    LinkedLandmarkName: LAL CHOWKI
+    NormalizedT: 0.079
+    Latitude: 19.24644
+    Longitude: 73.12336
+    PlazaRadiusMeters: 16
+    IslandRadiusMeters: 4
+  - Name: Sahajanand Chowk (Ahilyabai Chowk)
+    LinkedLandmarkName: SAHAJANAND CHOWK (AHILYABAI CHOWK)
+    NormalizedT: 0.251
+    Latitude: 19.24372
+    Longitude: 73.12944
+    PlazaRadiusMeters: 17
+    IslandRadiusMeters: 4.5
+  - Name: Shivaji Maharaj Chowk
+    LinkedLandmarkName: SHIVAJI MAHARAJ CHOWK CLOCK TOWER
+    NormalizedT: 0.351
+    Latitude: 19.239959
+    Longitude: 73.129212
+    PlazaRadiusMeters: 18
+    IslandRadiusMeters: 5
+  - Name: Bail Bazar Chowk
+    LinkedLandmarkName: BAILBAZAR CHOWK STATUE
+    NormalizedT: 0.464
+    Latitude: 19.237334
+    Longitude: 73.125567
+    PlazaRadiusMeters: 16
+    IslandRadiusMeters: 4.5
+  DurgadiLayout:
+    DisableOsmSubRoadsRadiusMeters: 185
+    NonRaceArmLengthMeters: 200
+    SplitterNoseOffsetMeters: 3.5
+    TaperLengthMeters: 8.5
+    FilletHandoverRadiusMeters: 52
+    WestArmBearingDeg: 262
+    NorthWestArmBearingDeg: 325
+    NorthEastArmBearingDeg: 35
+    ArterialCarriagewayWidth: 8
+    ArterialMedianWidth: 2.5
+    SlipLaneWidthMeters: 6.2
+    SlipLaneWestMergeDistMeters: 76
+    SlipLaneNorthWestMergeDistMeters: 46
+    MiniRoundaboutDistMeters: 72
+    MiniRoundaboutBearingDeg: 294
+    MiniRoundaboutIslandRadiusMeters: 4.2
+    MiniRoundaboutRingWidthMeters: 5.4
+    SouthEastSideRoadWidthMeters: 7.2
+    SouthEastSideRoadLengthMeters: 175
+    SouthEastSideRoadAttachDistMeters: 46
+    SouthEastSideRoadBearingDeg: 160
   Sector1EndT: 0.34
   NarrowStartT: 0.39
   NarrowEndT: 0.6

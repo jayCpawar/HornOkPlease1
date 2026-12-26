@@ -51,6 +51,13 @@ namespace KalyanRush.Presentation
             _buffer = _localInput != null ? _localInput.TouchBuffer : null;
         }
 
+        public void BindInput(LocalScootyInput localInput)
+        {
+            ReleaseSteer();
+            _localInput = localInput;
+            _buffer = _localInput != null ? _localInput.TouchBuffer : null;
+        }
+
         private void Awake()
         {
             _zoneRect = GetComponent<RectTransform>();

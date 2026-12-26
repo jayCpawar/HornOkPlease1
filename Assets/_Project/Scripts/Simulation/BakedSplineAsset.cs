@@ -25,6 +25,7 @@ namespace KalyanRush.Simulation
         public float[] DividerWidths;
         public float[] DividerHeights;
         public byte[] SectorIds;
+        public bool[] IsFlyoverFlags;
         public float TotalLength;
 
         [Header("Adaptive Traffic Lane Offset Ratios")]
@@ -39,6 +40,21 @@ namespace KalyanRush.Simulation
             Positions != null && LeftCarriagewayWidths.Length == Positions.Length &&
             RightCarriagewayWidths.Length == Positions.Length && DividerWidths.Length == Positions.Length;
 
+        public bool IsSampleFlyover(int sampleIndex)
+        {
+            if (IsFlyoverFlags != null && sampleIndex >= 0 && sampleIndex < IsFlyoverFlags.Length)
+            {
+                return IsFlyoverFlags[sampleIndex];
+            }
+
+            if (Positions != null && sampleIndex >= 0 && sampleIndex < Positions.Length)
+            {
+                return Positions[sampleIndex].y > 0.25f;
+            }
+
+            return false;
+        }
+
         public void SetBakedData(
             Vector3[] positions,
             Vector3[] tangents,
@@ -50,7 +66,8 @@ namespace KalyanRush.Simulation
             float[] leftCarriagewayWidths = null,
             float[] rightCarriagewayWidths = null,
             float[] dividerWidths = null,
-            float[] dividerHeights = null)
+            float[] dividerHeights = null,
+            bool[] isFlyoverFlags = null)
         {
             Positions = positions;
             Tangents = tangents;
@@ -95,6 +112,23 @@ namespace KalyanRush.Simulation
                 RightCarriagewayWidths = null;
                 DividerWidths = null;
                 DividerHeights = null;
+            }
+
+            if (isFlyoverFlags != null && isFlyoverFlags.Length == count)
+            {
+                IsFlyoverFlags = isFlyoverFlags;
+            }
+            else if (positions != null && count > 0)
+            {
+                IsFlyoverFlags = new bool[count];
+                for (int i = 0; i < count; i++)
+                {
+                    IsFlyoverFlags[i] = positions[i].y > 0.25f;
+                }
+            }
+            else
+            {
+                IsFlyoverFlags = null;
             }
         }
 

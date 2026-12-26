@@ -3,7 +3,15 @@
   "rootNamespace": "KalyanRush.Networking",
   "references": [
     "KalyanRush.Core",
-    "KalyanRush.Simulation"
+    "KalyanRush.Simulation",
+    "KalyanRush.Presentation",
+    "Unity.Netcode.Runtime",
+    "Unity.Collections",
+    "Unity.Networking.Transport",
+    "Unity.Services.Core",
+    "Unity.Services.Authentication",
+    "Unity.Services.Multiplayer",
+    "Unity.TextMeshPro"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

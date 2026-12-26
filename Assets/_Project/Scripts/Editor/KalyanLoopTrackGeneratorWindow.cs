@@ -857,6 +857,7 @@ namespace KalyanRush.Editor
 
             BoxCollider box = go.AddComponent<BoxCollider>();
             box.size = new Vector3(TrackWallThicknessMeters, TrackWallHeightMeters, len + 0.5f);
+            box.sharedMaterial = KalyanColliderFixer.GetOrCreateLowFrictionWallMaterial();
         }
 
         internal static void BuildCheckpoints(

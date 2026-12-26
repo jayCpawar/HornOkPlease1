@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cc480859e5206984e9752e8df98b2dc9, type: 3}
+  m_Name: Archetype_04_Gatekeeper
+  m_EditorClassIdentifier: KalyanRush.Simulation::KalyanRush.Simulation.CompetitorArchetypeSO
+  displayName: Gatekeeper
+  archetypeId: 3
+  primaryBodyColor: {r: 0.95, g: 0.68, b: 0.1, a: 1}
+  basePaceScale: 1.01
+  cornerAggression: 0.52
+  overtakeDesire: 0.42
+  pickupAffinity: 0.15
+  raceLineWeight: 0.52
+  scavengeWeight: 0.1
+  ramWeight: 0.2
+  blockWeight: 1.12
+  nemesisWeight: 0.3
+  draftWeight: 0.15
+  closerWeight: 0.2
+  daredevilWeight: 0.12
+  saboteurWeight: 0.18
+  bruiserAggroRadius: 16
+  gatekeeperBlockRadius: 14
+  nemesisGrudgeDuration: 16.5
+  closerSprintProgress: 0.7
+  hazardCooldown: 6.5
+  pickupScanDistance: 38
+  draftDistanceMin: 5
+  draftDistanceMax: 18
+  motiveCommitSeconds: 1.7
+  hysteresisBonus: 0.2

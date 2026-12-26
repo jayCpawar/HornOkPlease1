@@ -41,6 +41,105 @@ namespace KalyanRush.Simulation
     }
 
     /// <summary>
+    /// Configurable public square (Chowk) along the Kalyan circuit featuring a 360-degree drivable circular plaza,
+    /// central island monument, and perimeter road-arm cutouts.
+    /// </summary>
+    [Serializable]
+    public struct ChowkConfig
+    {
+        public string Name;
+        public string LinkedLandmarkName;
+        [Range(0f, 1f)] public float NormalizedT;
+        public double Latitude;
+        public double Longitude;
+        [Min(8.0f)] public float PlazaRadiusMeters;
+        [Min(1.5f)] public float IslandRadiusMeters;
+
+        public ChowkConfig(
+            string name,
+            string linkedLandmarkName,
+            float normalizedT,
+            double latitude,
+            double longitude,
+            float plazaRadiusMeters = 17.0f,
+            float islandRadiusMeters = 4.5f)
+        {
+            Name = name;
+            LinkedLandmarkName = linkedLandmarkName;
+            NormalizedT = Mathf.Clamp01(normalizedT);
+            Latitude = latitude;
+            Longitude = longitude;
+            PlazaRadiusMeters = Mathf.Max(8.0f, plazaRadiusMeters);
+            IslandRadiusMeters = Mathf.Clamp(islandRadiusMeters, 1.5f, PlazaRadiusMeters - 3.0f);
+        }
+    }
+
+    /// <summary>
+    /// Inspector-tunable geometry for the Durgadi Circle 5-arm arterial junction,
+    /// tapered splitter medians, curved sidewalk fillets, West-NW slip-lane,
+    /// western mini-roundabout loop, and narrow SE side road.
+    /// </summary>
+    [Serializable]
+    public struct DurgadiRoadLayoutConfig
+    {
+        [Min(50f)] public float DisableOsmSubRoadsRadiusMeters;
+        [Min(30f)] public float NonRaceArmLengthMeters;
+        [Min(1.5f)] public float SplitterNoseOffsetMeters;
+        [Min(4.0f)] public float TaperLengthMeters;
+        [Min(24.0f)] public float FilletHandoverRadiusMeters;
+
+        [Header("Non-Race Arterial Arms (Bearings Deg, CW from North +Z)")]
+        [Range(0f, 360f)] public float WestArmBearingDeg;
+        [Range(0f, 360f)] public float NorthWestArmBearingDeg;
+        [Range(0f, 360f)] public float NorthEastArmBearingDeg;
+
+        [Header("Divided Arterial Widths (Meters)")]
+        [Min(4.0f)] public float ArterialCarriagewayWidth;
+        [Min(1.0f)] public float ArterialMedianWidth;
+
+        [Header("West-NW Slip-Lane, Mini-Roundabout & SE Side Road")]
+        [Min(3.0f)] public float SlipLaneWidthMeters;
+        [Min(28.0f)] public float SlipLaneWestMergeDistMeters;
+        [Min(22.0f)] public float SlipLaneNorthWestMergeDistMeters;
+        [Min(28.0f)] public float MiniRoundaboutDistMeters;
+        [Range(0f, 360f)] public float MiniRoundaboutBearingDeg;
+        [Min(2.0f)] public float MiniRoundaboutIslandRadiusMeters;
+        [Min(3.5f)] public float MiniRoundaboutRingWidthMeters;
+        [Min(4.0f)] public float SouthEastSideRoadWidthMeters;
+        [Min(30.0f)] public float SouthEastSideRoadLengthMeters;
+        [Min(24.0f)] public float SouthEastSideRoadAttachDistMeters;
+        [Range(0f, 360f)] public float SouthEastSideRoadBearingDeg;
+
+        public static DurgadiRoadLayoutConfig CreateDefault()
+        {
+            return new DurgadiRoadLayoutConfig
+            {
+                DisableOsmSubRoadsRadiusMeters = 185.0f,
+                NonRaceArmLengthMeters = 200.0f,
+                SplitterNoseOffsetMeters = 3.5f,
+                TaperLengthMeters = 7.5f,
+                FilletHandoverRadiusMeters = 40.0f,
+                WestArmBearingDeg = 262.0f,
+                NorthWestArmBearingDeg = 325.0f,
+                NorthEastArmBearingDeg = 35.0f,
+                ArterialCarriagewayWidth = 8.0f,
+                ArterialMedianWidth = 2.5f,
+                SlipLaneWidthMeters = 6.2f,
+                SlipLaneWestMergeDistMeters = 68.0f,
+                SlipLaneNorthWestMergeDistMeters = 38.0f,
+                MiniRoundaboutDistMeters = 64.0f,
+                MiniRoundaboutBearingDeg = 296.0f,
+                MiniRoundaboutIslandRadiusMeters = 4.6f,
+                MiniRoundaboutRingWidthMeters = 5.4f,
+                SouthEastSideRoadWidthMeters = 7.2f,
+                SouthEastSideRoadLengthMeters = 175.0f,
+                SouthEastSideRoadAttachDistMeters = 36.0f,
+                SouthEastSideRoadBearingDeg = 160.0f
+            };
+        }
+    }
+
+    /// <summary>
     /// Normalized spline corridor profile for the 4+ km real-data Kalyan West loop:
     /// maps normalized loop progress t in [0..1] to variable 4-lane carriageway widths,
     /// center divider widths/heights, open chowk gaps, flyover elevation, and sector IDs.
@@ -59,6 +158,12 @@ namespace KalyanRush.Simulation
 
         [Header("Variable 4-Lane Profile Nodes (t in [0..1])")]
         public List<RoadProfileNode> Nodes = new List<RoadProfileNode>();
+
+        [Header("Open Public Squares (Chowks)")]
+        public List<ChowkConfig> Chowks = new List<ChowkConfig>();
+
+        [Header("Durgadi Circle 5-Arm Road Network Layout")]
+        public DurgadiRoadLayoutConfig DurgadiLayout = DurgadiRoadLayoutConfig.CreateDefault();
 
         [Header("Legacy Sector Boundaries & Fallback Parameters")]
         [Range(0f, 1f)] public float Sector1EndT = 0.34f;
@@ -95,6 +200,36 @@ namespace KalyanRush.Simulation
             {
                 SortAndSanitizeNodes();
             }
+
+            if (Chowks != null && Chowks.Count > 0)
+            {
+                SanitizeChowks();
+            }
+
+            SanitizeDurgadiLayout();
+        }
+
+        public void SanitizeDurgadiLayout()
+        {
+            if (DurgadiLayout.DisableOsmSubRoadsRadiusMeters < 10f ||
+                DurgadiLayout.NonRaceArmLengthMeters < 10f ||
+                DurgadiLayout.ArterialCarriagewayWidth < 1f)
+            {
+                DurgadiLayout = DurgadiRoadLayoutConfig.CreateDefault();
+            }
+
+            DurgadiLayout.DisableOsmSubRoadsRadiusMeters = Mathf.Max(50f, DurgadiLayout.DisableOsmSubRoadsRadiusMeters);
+            DurgadiLayout.NonRaceArmLengthMeters = Mathf.Max(30f, DurgadiLayout.NonRaceArmLengthMeters);
+            DurgadiLayout.SplitterNoseOffsetMeters = Mathf.Max(1.5f, DurgadiLayout.SplitterNoseOffsetMeters);
+            DurgadiLayout.TaperLengthMeters = Mathf.Max(4.0f, DurgadiLayout.TaperLengthMeters);
+            DurgadiLayout.FilletHandoverRadiusMeters = Mathf.Max(24.0f, DurgadiLayout.FilletHandoverRadiusMeters);
+            DurgadiLayout.ArterialCarriagewayWidth = Mathf.Max(4.0f, DurgadiLayout.ArterialCarriagewayWidth);
+            DurgadiLayout.ArterialMedianWidth = Mathf.Max(1.0f, DurgadiLayout.ArterialMedianWidth);
+            DurgadiLayout.SlipLaneWidthMeters = Mathf.Max(3.0f, DurgadiLayout.SlipLaneWidthMeters);
+            DurgadiLayout.MiniRoundaboutIslandRadiusMeters = Mathf.Max(2.0f, DurgadiLayout.MiniRoundaboutIslandRadiusMeters);
+            DurgadiLayout.MiniRoundaboutRingWidthMeters = Mathf.Max(3.5f, DurgadiLayout.MiniRoundaboutRingWidthMeters);
+            DurgadiLayout.SouthEastSideRoadWidthMeters = Mathf.Max(4.0f, DurgadiLayout.SouthEastSideRoadWidthMeters);
+            DurgadiLayout.SouthEastSideRoadLengthMeters = Mathf.Max(30.0f, DurgadiLayout.SouthEastSideRoadLengthMeters);
         }
 
         public void ResetToDefaultKalyanCorridor()
@@ -125,6 +260,35 @@ namespace KalyanRush.Simulation
             CheckpointCount = 20;
 
             PopulateDefaultKalyanNodes();
+            PopulateDefaultKalyanChowks();
+            DurgadiLayout = DurgadiRoadLayoutConfig.CreateDefault();
+        }
+
+        public void PopulateDefaultKalyanChowks()
+        {
+            if (Chowks == null) Chowks = new List<ChowkConfig>(8);
+            Chowks.Clear();
+
+            Chowks.Add(new ChowkConfig("Durgadi Circle", "CHHATRAPATI SHIVAJI MAHARAJ STATUE", 0.000f, 19.246719, 73.120161, 19.0f, 5.5f));
+            Chowks.Add(new ChowkConfig("Lal Chowki", "LAL CHOWKI", 0.079f, 19.246440, 73.123360, 16.0f, 4.0f));
+            Chowks.Add(new ChowkConfig("Sahajanand Chowk (Ahilyabai Chowk)", "SAHAJANAND CHOWK (AHILYABAI CHOWK)", 0.251f, 19.243720, 73.129440, 17.0f, 4.5f));
+            Chowks.Add(new ChowkConfig("Shivaji Maharaj Chowk", "SHIVAJI MAHARAJ CHOWK CLOCK TOWER", 0.351f, 19.239959, 73.129212, 18.0f, 5.0f));
+            Chowks.Add(new ChowkConfig("Bail Bazar Chowk", "BAILBAZAR CHOWK STATUE", 0.464f, 19.237334, 73.125567, 16.0f, 4.5f));
+
+            SanitizeChowks();
+        }
+
+        public void SanitizeChowks()
+        {
+            if (Chowks == null) return;
+            for (int i = 0; i < Chowks.Count; i++)
+            {
+                ChowkConfig c = Chowks[i];
+                c.NormalizedT = Mathf.Clamp01(c.NormalizedT);
+                c.PlazaRadiusMeters = Mathf.Max(8.0f, c.PlazaRadiusMeters);
+                c.IslandRadiusMeters = Mathf.Clamp(c.IslandRadiusMeters, 1.5f, c.PlazaRadiusMeters - 3.0f);
+                Chowks[i] = c;
+            }
         }
 
         public void PopulateDefaultKalyanNodes()

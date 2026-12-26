@@ -32,6 +32,25 @@
       </div>
     </div>
 
+    <button id="fullscreen-btn" type="button" aria-label="Enter Fullscreen">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+      </svg>
+      <span>Fullscreen</span>
+    </button>
+
+    <div id="exit-confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="exit-dialog-title">
+      <div class="exit-card">
+        <div id="exit-dialog-title" class="exit-title">Exit {{{ PRODUCT_NAME }}}?</div>
+        <div class="exit-message">Leaving now will exit the race. If you are in a multiplayer room, you will be disconnected.</div>
+        <div class="exit-actions">
+          <button id="exit-stay-btn" class="exit-btn exit-btn-primary" type="button">Stay &amp; Race</button>
+          <button id="exit-fullscreen-btn" class="exit-btn exit-btn-secondary" type="button">Fullscreen</button>
+          <button id="exit-leave-btn" class="exit-btn exit-btn-danger" type="button">Exit Game</button>
+        </div>
+      </div>
+    </div>
+
     <script>
       (function () {
         const canvas = document.querySelector("#unity-canvas");
@@ -40,6 +59,11 @@
         const loadingBar = document.querySelector("#loading-bar");
         const progressFill = document.querySelector("#loading-progress-fill");
         const tapToPlayBtn = document.querySelector("#tap-to-play-btn");
+        const fullscreenBtn = document.querySelector("#fullscreen-btn");
+        const exitOverlay = document.querySelector("#exit-confirm-overlay");
+        const exitStayBtn = document.querySelector("#exit-stay-btn");
+        const exitFullscreenBtn = document.querySelector("#exit-fullscreen-btn");
+        const exitLeaveBtn = document.querySelector("#exit-leave-btn");
 
         // Block browser right-click context menu & drag ghosts so Left/Right mouse clicks never stall input
         canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
@@ -91,6 +115,18 @@
         let unityApp = null;
         let lastSentOrientation = null;
         let audioCtx = null;
+        let gameStarted = false;
+        let allowExit = false;
+        let historyGuardArmed = false;
+        const bootStartMs = performance.now ? performance.now() : Date.now();
+
+        function trackGameEvent(name, data) {
+          try {
+            if (typeof window.va === "function") {
+              window.va("event", data ? { name: name, data: data } : { name: name });
+            }
+          } catch (_) {}
+        }
 
         function getOrientationState() {
           if (!isMobile && !hasCoarsePointer) {
@@ -130,6 +166,57 @@
           } catch (_) {}
         }
 
+        function supportsFullscreen() {
+          const root = document.documentElement;
+          return !!(
+            (document.fullscreenEnabled || document.webkitFullscreenEnabled || document.msFullscreenEnabled) &&
+            (root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen)
+          );
+        }
+
+        function isFullscreenActive() {
+          return !!(
+            document.fullscreenElement ||
+            document.webkitFullscreenElement ||
+            document.msFullscreenElement
+          );
+        }
+
+        function updateFullscreenUi(pulseHint) {
+          if (!fullscreenBtn) return;
+          const show = gameStarted && supportsFullscreen() && !isFullscreenActive();
+          fullscreenBtn.classList.toggle("visible", show);
+          if (pulseHint && show) {
+            fullscreenBtn.classList.remove("pulse");
+            void fullscreenBtn.offsetWidth;
+            fullscreenBtn.classList.add("pulse");
+          }
+          if (exitFullscreenBtn) {
+            exitFullscreenBtn.classList.toggle("hidden", !supportsFullscreen() || isFullscreenActive());
+          }
+        }
+
+        function armBackButtonGuard() {
+          try {
+            if (!historyGuardArmed && window.history && typeof window.history.pushState === "function") {
+              window.history.pushState({ citydriftGuard: true }, "", window.location.href);
+              historyGuardArmed = true;
+            }
+          } catch (_) {}
+        }
+
+        function showExitConfirm() {
+          if (!exitOverlay) return;
+          updateFullscreenUi(false);
+          exitOverlay.classList.add("visible");
+          trackGameEvent("exit_prompt_shown", { device: isMobile ? "mobile" : "desktop" });
+        }
+
+        function hideExitConfirm() {
+          if (!exitOverlay) return;
+          exitOverlay.classList.remove("visible");
+        }
+
         function requestLandscapeFullscreen() {
           try {
             const root = document.documentElement;
@@ -156,11 +243,86 @@
         }
 
         tapToPlayBtn.addEventListener("click", function () {
+          gameStarted = true;
+          allowExit = false;
+          trackGameEvent("tap_to_play", { device: isMobile ? "mobile" : "desktop" });
           unlockWebAudio();
           requestLandscapeFullscreen();
+          armBackButtonGuard();
           bootOverlay.classList.add("hidden");
           sendDeviceTier();
           sendOrientationIfChanged(true);
+          setTimeout(function () { updateFullscreenUi(false); }, 350);
+        });
+
+        if (fullscreenBtn) {
+          fullscreenBtn.addEventListener("click", function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            unlockWebAudio();
+            requestLandscapeFullscreen();
+            trackGameEvent("fullscreen_reenter", { device: isMobile ? "mobile" : "desktop" });
+            setTimeout(function () { updateFullscreenUi(false); }, 250);
+          });
+        }
+
+        if (exitStayBtn) {
+          exitStayBtn.addEventListener("click", function () {
+            hideExitConfirm();
+            unlockWebAudio();
+            trackGameEvent("exit_prompt_stay", { device: isMobile ? "mobile" : "desktop" });
+          });
+        }
+
+        if (exitFullscreenBtn) {
+          exitFullscreenBtn.addEventListener("click", function () {
+            hideExitConfirm();
+            unlockWebAudio();
+            requestLandscapeFullscreen();
+            trackGameEvent("exit_prompt_fullscreen", { device: isMobile ? "mobile" : "desktop" });
+            setTimeout(function () { updateFullscreenUi(false); }, 250);
+          });
+        }
+
+        if (exitLeaveBtn) {
+          exitLeaveBtn.addEventListener("click", function () {
+            allowExit = true;
+            hideExitConfirm();
+            trackGameEvent("exit_prompt_confirm", { device: isMobile ? "mobile" : "desktop" });
+            if (window.history && window.history.length > 2) {
+              window.history.go(-2);
+            } else {
+              window.history.back();
+            }
+          });
+        }
+
+        function handleFullscreenChange() {
+          const inFs = isFullscreenActive();
+          updateFullscreenUi(!inFs);
+          if (gameStarted && !inFs && !allowExit) {
+            armBackButtonGuard();
+          }
+          setTimeout(function () { sendOrientationIfChanged(false); }, 60);
+        }
+
+        document.addEventListener("fullscreenchange", handleFullscreenChange);
+        document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+        document.addEventListener("msfullscreenchange", handleFullscreenChange);
+
+        window.addEventListener("popstate", function () {
+          if (!gameStarted || allowExit) return;
+          historyGuardArmed = false;
+          armBackButtonGuard();
+          showExitConfirm();
+        });
+
+        window.addEventListener("beforeunload", function (e) {
+          if (gameStarted && !allowExit) {
+            e.preventDefault();
+            e.returnValue = "";
+            return "";
+          }
         });
 
         window.addEventListener("orientationchange", function () {
@@ -187,6 +349,8 @@
           })
             .then(function (unityInstance) {
               unityApp = unityInstance;
+              const elapsedMs = Math.round((performance.now ? performance.now() : Date.now()) - bootStartMs);
+              trackGameEvent("unity_loaded", { device: isMobile ? "mobile" : "desktop", load_ms: elapsedMs });
               loadingBar.style.display = "none";
               bootStatus.textContent = "Ready to Race";
               tapToPlayBtn.classList.add("ready");
@@ -194,11 +358,24 @@
               sendOrientationIfChanged(true);
             })
             .catch(function (message) {
+              trackGameEvent("unity_load_failed", { device: isMobile ? "mobile" : "desktop" });
               bootStatus.textContent = "Failed to load: " + message;
             });
         };
         document.body.appendChild(script);
       })();
     </script>
+
+    <!-- Vercel Web Analytics (free Hobby tier: 50K events/mo) -->
+    <script>
+      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+    </script>
+    <script defer src="/_vercel/insights/script.js"></script>
+
+    <!-- Vercel Speed Insights (free Hobby tier: 10K events/team/rolling 30d) -->
+    <script>
+      window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+    </script>
+    <script defer src="/_vercel/speed-insights/script.js"></script>
   </body>
 </html>

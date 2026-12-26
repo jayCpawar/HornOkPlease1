@@ -1,5 +1,6 @@
 using System;
 using KalyanRush.Core;
+using KalyanRush.Presentation.Audio;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -24,6 +25,7 @@ namespace KalyanRush.Presentation
         private bool _isMobileDeviceTier;
         private float _savedTimeScale = 1f;
         private float _savedAudioVolume = 1f;
+        private IRaceFlowState _boundFlow;
 
         public bool IsPortraitPaused => _isPortraitPaused;
 
@@ -35,6 +37,32 @@ namespace KalyanRush.Presentation
             _simulationRunner = runner;
             _localInput = localInput;
             _touchHudRoot = touchHudRoot;
+        }
+
+        public void BindLocalInput(LocalScootyInput localInput)
+        {
+            if (_localInput == localInput)
+            {
+                return;
+            }
+
+            if (_localInput != null)
+            {
+                _localInput.OnInputModeChanged -= HandleInputModeChanged;
+            }
+
+            _localInput = localInput;
+
+            if (_localInput != null)
+            {
+                if (isActiveAndEnabled)
+                {
+                    _localInput.OnInputModeChanged += HandleInputModeChanged;
+                }
+                _localInput.ApplyDeviceTier(_isMobileDeviceTier);
+            }
+
+            ApplyTouchHudVisibility();
         }
 
         private void Awake()
@@ -50,6 +78,11 @@ namespace KalyanRush.Presentation
                 _localInput.OnInputModeChanged -= HandleInputModeChanged;
                 _localInput.OnInputModeChanged += HandleInputModeChanged;
             }
+
+            RaceFlowHub.OnFlowRegistered -= HandleFlowRegistered;
+            RaceFlowHub.OnFlowRegistered += HandleFlowRegistered;
+            BindFlow(RaceFlowHub.Flow);
+
             ApplyTouchHudVisibility();
         }
 
@@ -60,10 +93,46 @@ namespace KalyanRush.Presentation
                 _localInput.OnInputModeChanged -= HandleInputModeChanged;
             }
 
+            RaceFlowHub.OnFlowRegistered -= HandleFlowRegistered;
+            BindFlow(null);
+
             if (_isPortraitPaused)
             {
                 ResumeFromPortrait();
             }
+        }
+
+        private void HandleFlowRegistered(IRaceFlowState flow)
+        {
+            BindFlow(flow);
+            ApplyTouchHudVisibility();
+        }
+
+        private void BindFlow(IRaceFlowState flow)
+        {
+            if (ReferenceEquals(_boundFlow, flow)) return;
+
+            if (_boundFlow != null)
+            {
+                _boundFlow.OnRaceStateChanged -= HandleRaceStateChanged;
+            }
+
+            _boundFlow = flow;
+
+            if (_boundFlow != null)
+            {
+                _boundFlow.OnRaceStateChanged += HandleRaceStateChanged;
+            }
+        }
+
+        private void HandleRaceStateChanged(RaceState nextState)
+        {
+            if (nextState != RaceState.Racing && _localInput != null)
+            {
+                _localInput.ClearTouchState();
+            }
+
+            ApplyTouchHudVisibility();
         }
 
         /// <summary>
@@ -117,9 +186,12 @@ namespace KalyanRush.Presentation
         {
             if (_touchHudRoot == null) return;
 
+            // Strictly show mobile touch controls ONLY during active gameplay (never on Home, Countdown, Pause, or Victory)
+            RaceState currentState = _boundFlow != null ? _boundFlow.CurrentState : RaceState.Home;
+            bool isGameplayActive = currentState == RaceState.Racing;
             bool allowTouchUi = _isMobileDeviceTier &&
                                 (_localInput == null || _localInput.ActiveMode != InputMode.Gamepad);
-            bool desired = allowTouchUi || !_hideTouchHudOnDesktop;
+            bool desired = isGameplayActive && (allowTouchUi || !_hideTouchHudOnDesktop);
             if (_touchHudRoot.activeSelf != desired)
             {
                 _touchHudRoot.SetActive(desired);
@@ -161,8 +233,16 @@ namespace KalyanRush.Presentation
             }
 
             Time.timeScale = _savedTimeScale > 0f ? _savedTimeScale : 1f;
-            AudioListener.volume = _savedAudioVolume;
-            AudioListener.pause = false;
+            if (AudioManager.Instance != null)
+            {
+                AudioListener.volume = GameSettingsManager.IsMuted ? 0f : 1f;
+                AudioListener.pause = !(AudioManager.Instance.IsAudioUnlocked && Application.isFocused);
+            }
+            else
+            {
+                AudioListener.volume = _savedAudioVolume;
+                AudioListener.pause = false;
+            }
         }
     }
 }

@@ -68,7 +68,7 @@ namespace KalyanRush.Editor
         private const float TrackWallThicknessMeters = 1.0f;
         private const float GroundPlaneY = -0.08f;
         private const float MapReferenceY = -0.12f;
-        private const float SubRoadY = -0.02f;
+        private const float SubRoadY = -0.005f;
         private const float FootpathWidthMeters = 2.8f;
         private const float FootpathHeightMeters = 0.22f;
         private const float CurbOuterAnchorOffset = 0.35f;
@@ -79,7 +79,7 @@ namespace KalyanRush.Editor
         private const float SubRoadClipRadius = 75.0f;
         private const float SubRoadBuildingClearance = 2.5f;
         private const float StreetlightSpacing = 30.0f;
-        private const float DividerMinActiveWidth = 0.15f;
+        public const float DividerMinActiveWidth = 0.15f;
         private const int MaxCombineVertsPerChunk = 58000;
 
         private struct PaletteSet
@@ -88,6 +88,7 @@ namespace KalyanRush.Editor
             public Material DividerCurb;
             public Material RoadCurb;
             public Material FlyoverConcrete;
+            public KalyanRoadAndChowkBuilder.RoadVisualPalette RoadVisuals;
             public Material FacadeCream;
             public Material FacadeOchre;
             public Material FacadeTerracotta;
@@ -102,12 +103,6 @@ namespace KalyanRush.Editor
             public Material SignYellow;
             public TMP_FontAsset SharedFont;
             public Material SharedFontMat;
-        }
-
-        private struct SubRoadStub
-        {
-            public List<Vector3> Points3D;
-            public float Width;
         }
 
         private struct JunctionOpening
@@ -269,46 +264,107 @@ namespace KalyanRush.Editor
             BakedSplineAsset baked = LoadOrCreateBakedSpline();
             BakeCorridorSpline(splineContainer.Spline, corridorConfig, baked, out float maxSlopeDeg, out float minY, out float maxY);
 
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> resolvedChowks =
+                KalyanRoadAndChowkBuilder.ResolveChowks(corridorConfig, baked);
+
             RoadProfileSceneHandle sceneHandle = trackRoot.AddComponent<RoadProfileSceneHandle>();
             sceneHandle.CorridorConfig = corridorConfig;
             sceneHandle.BakedSpline = baked;
 
-            // 4. Extrude Variable 4-Lane Road, Variable Divider, Curbs, Flyover, Piers, GroundPlane, EditorOnly_MapReference
-            BuildMainRoadCurbsAndFlyover(trackRoot.transform, baked, corridorConfig, palette, out int flippedRoadTris);
+            // Parse & clip sub-roads BEFORE road/curb/wall extrusion so Chowks and exact road mouths open cleanly
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> subRoadStubs = ParseAndClipSubRoads(
+                SubRoadsGeoJsonPath, corridorConfig, baked, resolvedChowks, out int skippedDriveways);
+            List<KalyanRoadAndChowkBuilder.SubRoadMouth> osmSubRoadMouths =
+                KalyanRoadAndChowkBuilder.DetectExactSubRoadMouths(subRoadStubs, baked, resolvedChowks);
+            List<KalyanRoadAndChowkBuilder.SubRoadMouth> allMouthsForMainCuts =
+                new List<KalyanRoadAndChowkBuilder.SubRoadMouth>(osmSubRoadMouths.Count + 1);
+            allMouthsForMainCuts.AddRange(osmSubRoadMouths);
+            if (resolvedChowks.Count > 0 &&
+                KalyanRoadAndChowkBuilder.TryComputeDurgadiSouthEastSideRoadMouth(
+                    corridorConfig, baked, resolvedChowks[0], out KalyanRoadAndChowkBuilder.SubRoadMouth durgadiSeMouth))
+            {
+                allMouthsForMainCuts.Add(durgadiSeMouth);
+            }
+            List<JunctionOpening> junctionOpenings = BuildJunctionOpeningsFromMouths(allMouthsForMainCuts, baked);
+
+            // 4. Extrude Variable 4-Lane Road, Option A Dividers, Main Curbs (broken at Chowks & mouths), Flyover, Piers, GroundPlane
+            BuildMainRoadCurbsAndFlyover(
+                trackRoot.transform, baked, corridorConfig, palette, resolvedChowks, junctionOpenings, out int flippedRoadTris);
             CreateGroundPlane(corridorConfig, palette.FortBasaltStone);
             CreateEditorMapReference(corridorConfig);
 
-            // 5. Generate TrackWall BoxColliders (outer + consolidated center dividers) & 20 Checkpoints
-            int wallColliderCount = BuildTrackWalls(trackRoot.transform, baked);
+            // 5. Generate TrackWall BoxColliders (outer cut at Chowks/mouths + solid divider colliders ONLY),
+            //    plus 5 Chowk Plazas, Central Islands, Perimeter Curbs/Walls, Durgadi 5-Arm Road Network & 20 Checkpoints
+            int wallColliderCount = BuildTrackWalls(trackRoot.transform, baked, resolvedChowks, allMouthsForMainCuts, junctionOpenings);
             int dividerColliderCount = BuildCenterDividerColliders(trackRoot.transform, baked);
+            Transform wallsRoot = trackRoot.transform.Find("TrackWalls");
+            Transform effectiveWallsRoot = wallsRoot != null ? wallsRoot : trackRoot.transform;
+            Material grassParkMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/KalyanPalette/Mat_GrassPark.mat");
+            if (grassParkMat == null) grassParkMat = palette.SignGreen;
+            KalyanRoadAndChowkBuilder.BuildChowkPlazasIslandsCurbsAndWalls(
+                trackRoot.transform,
+                effectiveWallsRoot,
+                baked,
+                corridorConfig,
+                resolvedChowks,
+                subRoadStubs,
+                palette.RoadVisuals.ChowkPlaza,
+                palette.RoadCurb,
+                grassParkMat,
+                osmSubRoadMouths);
+            KalyanRoadAndChowkBuilder.BuildDurgadiRoadLayout(
+                trackRoot.transform,
+                effectiveWallsRoot,
+                corridorConfig,
+                baked,
+                resolvedChowks,
+                palette.RoadAsphalt,
+                palette.RoadCurb,
+                grassParkMat,
+                palette.FacadeCream,
+                palette.RoadVisuals.Crosswalk,
+                palette.RoadVisuals.BarricadeHazard,
+                palette.RoadVisuals.ChevronSign,
+                palette.ShopShutterDark);
             int checkpointCount = BuildCheckpoints(trackRoot.transform, baked, corridorConfig.CheckpointCount);
 
-            // 6. Parse Sub-Roads (skip private driveways/passages/layer=-1), build KalyanSubRoads.asset, detect ground-level junction mouths
-            List<SubRoadStub> subRoadStubs = ParseAndClipSubRoads(
-                SubRoadsGeoJsonPath, corridorConfig, baked, out int skippedDriveways);
-            List<JunctionOpening> junctionOpenings = DetectGroundLevelJunctions(subRoadStubs, baked);
-            BuildCombinedSubRoadsObject(subRoadStubs, palette);
+            // 6. Build Textured Sub-Roads (KalyanSubRoads.asset: 2-lane & 4-lane) & matching Sub-Road Curbs (KalyanSubRoadFootpaths.asset)
+            KalyanRoadAndChowkBuilder.BuildTexturedSubRoadsAndCurbs(
+                subRoadStubs, baked, resolvedChowks, palette.RoadVisuals, palette.RoadCurb);
 
-            // 7. Footpaths (broken at junctions), Open Ground/Park exclusions, OSM Buildings & Parks, Street Plots, Barricades, Dividers, Streetlights, Hero Landmarks
+            // 7. Footpaths (broken at Chowks & junctions), Open Ground/Park exclusions, OSM Buildings & Parks, Street Plots, Barricades, Hero Landmarks
             List<OpenGroundZone> openGrounds = new List<OpenGroundZone>(32);
             List<OsmPolygonRecord> osmParks = new List<OsmPolygonRecord>(32);
             List<OsmPolygonRecord> osmBuildings = new List<OsmPolygonRecord>(1024);
             List<NamedOsmPoi> osmPois = ParseOsmFeatures(
                 OsmGeoJsonPath, corridorConfig, baked, openGrounds, osmParks, osmBuildings);
-            List<LandmarkRecord> landmarks = ParseLandmarksJson(LandmarksJsonPath);
+            List<LandmarkRecord> allLandmarks = ParseLandmarksJson(LandmarksJsonPath, out List<LandmarkRecord> pinnedLandmarks);
 
-            BuildFootpathsObject(baked, junctionOpenings, palette.FacadeConcreteGrey);
+            BuildFootpathsObject(baked, corridorConfig, resolvedChowks, junctionOpenings, palette.FacadeConcreteGrey);
 
-            int heroCount = BuildHeroLandmarks(landmarks, corridorConfig, baked, palette, openGrounds, out List<HeroClearZone> heroClearZones);
+            int heroCount = BuildHeroLandmarks(
+                pinnedLandmarks, allLandmarks, resolvedChowks, corridorConfig, baked, palette, openGrounds, out List<HeroClearZone> heroClearZones);
+
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> durgadiClearanceStubs = resolvedChowks.Count > 0
+                ? KalyanRoadAndChowkBuilder.GetDurgadiRoadFootprintStubs(corridorConfig, baked, resolvedChowks[0])
+                : null;
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> buildingClearanceStubs =
+                new List<KalyanRoadAndChowkBuilder.SubRoadStubData>(subRoadStubs.Count + (durgadiClearanceStubs != null ? durgadiClearanceStubs.Count : 0));
+            buildingClearanceStubs.AddRange(subRoadStubs);
+            if (durgadiClearanceStubs != null) buildingClearanceStubs.AddRange(durgadiClearanceStubs);
 
             int buildingCount = BuildCorridorBuildingsAndProps(
                 corridorConfig,
                 baked,
                 palette,
+                effectiveWallsRoot,
+                resolvedChowks,
                 heroClearZones,
                 openGrounds,
                 junctionOpenings,
+                osmSubRoadMouths,
                 subRoadStubs,
+                buildingClearanceStubs,
                 osmPois,
                 osmParks,
                 osmBuildings,
@@ -316,11 +372,12 @@ namespace KalyanRush.Editor
                 out int signLabelCount,
                 out int osmBuildingsBuilt,
                 out int multiRingExtruded,
-                out int osmParksRendered);
+                out int osmParksRendered,
+                out int barricadesPlaced);
 
-            // Step 3: Tune/Verify Scooty_Commuter125, snap Scooty & Camera at t = 0, verify J+K boost & zero missing refs
+            // Step 3: Tune/Verify Scooty_Commuter125, snap Scooty & Camera cleanly at Durgadi Circle outer plaza, wire Minimap & HUD
             VerifyScootyStatsAsset();
-            WireAndSnapPlayerScootyAndCamera(baked);
+            WireAndSnapPlayerScootyAndCamera(baked, resolvedChowks);
             MinimapDataSO minimapData = KalyanMinimapBaker.BakeMinimapAndWireScene(corridorConfig, baked, activeScene);
             VerifySceneGameplayReferences();
 
@@ -333,9 +390,10 @@ namespace KalyanRush.Editor
             EditorSceneManager.MarkSceneDirty(activeScene);
             EditorSceneManager.SaveScene(activeScene);
 
-            return $"Rebuilt Real Kalyan Map | Length={baked.TotalLength:F2}m | Samples={baked.SampleCount} | " +
+            return $"Rebuilt Real Kalyan Map | Length={baked.TotalLength:F2}m | Samples={baked.SampleCount} | Chowks={resolvedChowks.Count} | " +
                    $"Elev=[{minY:F2}..{maxY:F2}]m | MaxSlope={maxSlopeDeg:F2}deg | FlippedRoadTris={flippedRoadTris} | " +
-                   $"TrackWalls={wallColliderCount} | DividerColliders={dividerColliderCount} | Checkpoints={checkpointCount} | SubRoadStubs={subRoadStubs.Count} (SkippedPrivate={skippedDriveways}) | " +
+                   $"TrackWalls={wallColliderCount} | SolidDividerColliders={dividerColliderCount} | Checkpoints={checkpointCount} | " +
+                   $"SubRoadStubs={subRoadStubs.Count} (SkippedPrivate={skippedDriveways}) | ExactMouthBarricades={barricadesPlaced} | " +
                    $"JunctionOpenings={junctionOpenings.Count} | Buildings={buildingCount} (OsmBuildings={osmBuildingsBuilt}, MultiRingExtruded={multiRingExtruded}, OsmParks={osmParksRendered}, Chunks={combinedChunks}, Signs={signLabelCount}) | " +
                    $"HeroLandmarks={heroCount}";
         }
@@ -347,7 +405,11 @@ namespace KalyanRush.Editor
             for (int i = 0; i < guids.Length; i++)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                if (!string.IsNullOrEmpty(path))
+                if (string.IsNullOrEmpty(path)) continue;
+                string fileName = Path.GetFileName(path);
+                if (fileName.StartsWith("Kalyan", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.StartsWith("DurgadiRoadLayout", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.StartsWith("DurgadiCleanArms", StringComparison.OrdinalIgnoreCase))
                 {
                     AssetDatabase.DeleteAsset(path);
                 }
@@ -366,6 +428,17 @@ namespace KalyanRush.Editor
                 "KalyanCorridor_Combined",
                 "KalyanSubRoads_Combined",
                 "KalyanSubRoads",
+                "KalyanSubRoadFootpaths",
+                "KalyanChowkPlazas",
+                "KalyanChowkIslands",
+                "KalyanChowkCurbs",
+                "DurgadiCleanArms",
+                "DurgadiRoadLayout",
+                "DurgadiRoadColliders",
+                "DurgadiRoadWalls",
+                "SmallDividers",
+                "SolidDividers",
+                "CenterDivider",
                 "KalyanFootpaths",
                 "KalyanHeroLandmarks",
                 "EditorOnly_MapReference",
@@ -422,6 +495,7 @@ namespace KalyanRush.Editor
             if (root.GetComponentInChildren<Canvas>(true) != null) return true;
             if (root.GetComponentInChildren<UnityEngine.EventSystems.EventSystem>(true) != null) return true;
             if (string.Equals(root.name, "WebBridge", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(root.name, "KalyanManualArt", StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
 
@@ -447,6 +521,15 @@ namespace KalyanRush.Editor
             {
                 cfg.SortAndSanitizeNodes();
             }
+            if (cfg.Chowks == null || cfg.Chowks.Count == 0)
+            {
+                cfg.PopulateDefaultKalyanChowks();
+            }
+            else
+            {
+                cfg.SanitizeChowks();
+            }
+            cfg.SanitizeDurgadiLayout();
             EditorUtility.SetDirty(cfg);
             return cfg;
         }
@@ -474,6 +557,7 @@ namespace KalyanRush.Editor
                 DividerCurb = LoadOrCreateDividerCurbMaterial(urpLit),
                 RoadCurb = LoadRequiredMaterial(CurbMatPath, urpLit, new Color(0.76f, 0.74f, 0.70f)),
                 FlyoverConcrete = LoadRequiredMaterial(FlyoverMatPath, urpLit, new Color(0.52f, 0.54f, 0.58f)),
+                RoadVisuals = KalyanRoadAndChowkBuilder.EnsureRoadTexturesAndMaterials(urpLit),
 
                 FacadeCream = LoadPaletteMaterial("Mat_Facade_Cream", style != null ? style.MatFacadeCream : null, urpLit, "#EAE0CC"),
                 FacadeOchre = LoadPaletteMaterial("Mat_Facade_Ochre", style != null ? style.MatFacadeOchre : null, urpLit, "#D9A95B"),
@@ -1642,6 +1726,7 @@ namespace KalyanRush.Editor
             float[] divWidths = new float[sampleCount];
             float[] divHeights = new float[sampleCount];
             byte[] sectorIds = new byte[sampleCount];
+            bool[] isFlyoverFlags = new bool[sampleCount];
 
             minY = float.MaxValue;
             maxY = float.MinValue;
@@ -1676,11 +1761,93 @@ namespace KalyanRush.Editor
                 rightWidths[i] = rightW;
                 divWidths[i] = divW;
                 divHeights[i] = divH;
+                isFlyoverFlags[i] = isFly;
                 widths[i] = leftW + divW + rightW;
                 sectorIds[i] = config.EvaluateSectorAtT(t);
 
                 if (pos.y < minY) minY = pos.y;
                 if (pos.y > maxY) maxY = pos.y;
+            }
+
+            // Cut main road center dividers cleanly at least (PlazaRadius + 4.0m) around EVERY configured Chowk
+            if (config.Chowks != null && config.Chowks.Count > 0)
+            {
+                double cosLat = Math.Cos(config.OriginLatitude * (Math.PI / 180.0));
+                Vector2[] chowkCenters = new Vector2[config.Chowks.Count];
+                float[] chowkCutRadiiSq = new float[config.Chowks.Count];
+
+                for (int c = 0; c < config.Chowks.Count; c++)
+                {
+                    ChowkConfig ch = config.Chowks[c];
+                    Vector2 cXZ;
+                    if (Math.Abs(ch.Latitude) > 0.0001 || Math.Abs(ch.Longitude) > 0.0001)
+                    {
+                        cXZ = new Vector2(
+                            (float)((ch.Longitude - config.OriginLongitude) * 111320.0 * cosLat * config.TrackScale),
+                            (float)((ch.Latitude - config.OriginLatitude) * 111132.0 * config.TrackScale));
+                    }
+                    else
+                    {
+                        int nearIdx = Mathf.Clamp(Mathf.RoundToInt(Mathf.Repeat(ch.NormalizedT, 1f) * (sampleCount - 1)), 0, sampleCount - 1);
+                        cXZ = new Vector2(positions[nearIdx].x, positions[nearIdx].z);
+                    }
+
+                    chowkCenters[c] = cXZ;
+                    bool isDurgadi = c == 0 || ch.Name.IndexOf("Durgadi", StringComparison.OrdinalIgnoreCase) >= 0;
+                    float extraDivMargin = isDurgadi
+                        ? (config.DurgadiLayout.SplitterNoseOffsetMeters + config.DurgadiLayout.TaperLengthMeters)
+                        : KalyanRoadAndChowkBuilder.ChowkDividerClearMargin;
+                    float cutR = ch.PlazaRadiusMeters + extraDivMargin;
+                    chowkCutRadiiSq[c] = cutR * cutR;
+                }
+
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    if (isFlyoverFlags[i]) continue;
+                    Vector2 pXZ = new Vector2(positions[i].x, positions[i].z);
+                    bool insideChowkCut = false;
+                    for (int c = 0; c < chowkCenters.Length; c++)
+                    {
+                        if ((pXZ - chowkCenters[c]).sqrMagnitude <= chowkCutRadiiSq[c])
+                        {
+                            insideChowkCut = true;
+                            break;
+                        }
+                    }
+
+                    if (insideChowkCut)
+                    {
+                        float halfRemoved = divWidths[i] * 0.5f;
+                        leftWidths[i] += halfRemoved;
+                        rightWidths[i] += halfRemoved;
+                        divWidths[i] = 0f;
+                        divHeights[i] = 0f;
+                    }
+                }
+            }
+
+            // Apply Option A divider heights cleanly across the loop
+            for (int i = 0; i < sampleCount; i++)
+            {
+                if (divWidths[i] <= DividerMinActiveWidth)
+                {
+                    divWidths[i] = 0f;
+                    divHeights[i] = 0f;
+                }
+                else if (isFlyoverFlags[i])
+                {
+                    divHeights[i] = Mathf.Max(0.85f, divHeights[i]);
+                }
+                else if (divWidths[i] <= KalyanRoadAndChowkBuilder.SmallDividerMaxWidth)
+                {
+                    divHeights[i] = KalyanRoadAndChowkBuilder.SmallDividerHeight;
+                }
+                else
+                {
+                    divHeights[i] = Mathf.Clamp(divHeights[i], 0.45f, 0.55f);
+                }
+
+                widths[i] = leftWidths[i] + divWidths[i] + rightWidths[i];
             }
 
             maxSlopeDeg = 0f;
@@ -1712,7 +1879,8 @@ namespace KalyanRush.Editor
                 leftWidths,
                 rightWidths,
                 divWidths,
-                divHeights);
+                divHeights,
+                isFlyoverFlags);
         }
 
         private static void BuildMainRoadCurbsAndFlyover(
@@ -1720,6 +1888,8 @@ namespace KalyanRush.Editor
             BakedSplineAsset baked,
             TrackCorridorConfigSO corridorConfig,
             PaletteSet palette,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
+            List<JunctionOpening> junctionOpenings,
             out int flippedRoadTris)
         {
             float totalLength = baked.TotalLength;
@@ -1732,6 +1902,7 @@ namespace KalyanRush.Editor
             float[] rightWidths = new float[sliceCount];
             float[] divWidths = new float[sliceCount];
             float[] divHeights = new float[sliceCount];
+            bool[] isFlyover = new bool[sliceCount];
             float[] dists = new float[sliceCount];
 
             float[] offLeftOuterRoad = new float[sliceCount];
@@ -1756,6 +1927,9 @@ namespace KalyanRush.Editor
                     out divWidths[i],
                     out divHeights[i]);
 
+                int nearIdx = Mathf.Clamp(Mathf.RoundToInt(d / BakedSplineAsset.SampleIntervalMeters), 0, Mathf.Max(0, baked.SampleCount - 1));
+                isFlyover[i] = baked.IsSampleFlyover(nearIdx);
+
                 float halfDiv = divWidths[i] * 0.5f;
                 float leftExtent = halfDiv + leftWidths[i];
                 float rightExtent = halfDiv + rightWidths[i];
@@ -1768,8 +1942,7 @@ namespace KalyanRush.Editor
                 offRightCurbInner[i] = +rightExtent;
             }
 
-            // (a) Main Asphalt Surface (KalyanMainRoad.asset): spans full (-Div/2 - LeftW) to (+Div/2 + RightW)
-            // with per-carriageway UV [0..1] on Left & Right so 2-lane dashed markings stay centered when widths vary!
+            // (a) Main Asphalt Surface (KalyanMainRoad.asset)
             Vector3[] leftOuterCurve = BuildUnwrappedSignedOffsetCurve(centers, tangents, rights, offLeftOuterRoad);
             Vector3[] rightOuterCurve = BuildUnwrappedSignedOffsetCurve(centers, tangents, rights, offRightOuterRoad);
             Vector3[] leftInnerCurve = BuildUnwrappedSignedOffsetCurve(centers, tangents, rights, offLeftInnerDiv);
@@ -1807,33 +1980,23 @@ namespace KalyanRush.Editor
             roadCol.convex = false;
             roadCol.sharedMesh = savedRoadMesh;
 
-            // (b) Variable Center Divider Mesh (KalyanDivider.asset): extruded ONLY where DividerWidth > 0.15m with capped chowk ends
-            Mesh dividerMesh = BuildVariableDividerMesh(
+            // (b) Option A Dividers: KalyanSmallDividers.asset (TrackRoad + MeshCollider) & KalyanSolidDividers.asset (Visual only, TrackWall BoxColliders)
+            KalyanRoadAndChowkBuilder.BuildOptionADividerMeshes(
+                trackRoot,
                 centers,
-                tangents,
                 rights,
                 divWidths,
                 divHeights,
+                isFlyover,
                 dists,
                 sliceCount,
-                totalLength);
-            AssetDatabase.CreateAsset(dividerMesh, DividerMeshPath);
-            Mesh savedDividerMesh = AssetDatabase.LoadAssetAtPath<Mesh>(DividerMeshPath);
+                totalLength,
+                palette.DividerCurb);
 
-            if (savedDividerMesh != null && savedDividerMesh.vertexCount > 0)
-            {
-                GameObject divObj = new GameObject("CenterDivider");
-                divObj.transform.SetParent(trackRoot, false);
-                divObj.isStatic = true;
-                divObj.AddComponent<MeshFilter>().sharedMesh = savedDividerMesh;
-                MeshRenderer divMr = divObj.AddComponent<MeshRenderer>();
-                divMr.sharedMaterial = palette.DividerCurb;
-                divMr.shadowCastingMode = ShadowCastingMode.Off;
-            }
-
-            // Raised Curb Strips hugging dynamic asymmetric outer edges (visual only, no collider)
+            // (c) Raised Curb Strips broken cleanly at Chowks & sub-road mouths (visual only, no collider)
+            float durgadiCurbClearR = KalyanRoadAndChowkBuilder.GetDurgadiFilletClearRadius(corridorConfig, chowks);
             Mesh curbMesh = BuildCurbStripsMesh(
-                centers, tangents, rights, offLeftCurbInner, offRightCurbInner, dists, sliceCount, totalLength);
+                centers, tangents, rights, offLeftCurbInner, offRightCurbInner, dists, sliceCount, totalLength, chowks, durgadiCurbClearR, junctionOpenings);
             AssetDatabase.CreateAsset(curbMesh, RoadCurbsMeshPath);
             Mesh savedCurbMesh = AssetDatabase.LoadAssetAtPath<Mesh>(RoadCurbsMeshPath);
 
@@ -2095,127 +2258,6 @@ namespace KalyanRush.Editor
             if (n.y <= 0f) flippedTris++;
         }
 
-        private static Mesh BuildVariableDividerMesh(
-            Vector3[] centers,
-            Vector3[] tangents,
-            Vector3[] rights,
-            float[] divWidths,
-            float[] divHeights,
-            float[] dists,
-            int sliceCount,
-            float totalLength)
-        {
-            Mesh mesh = new Mesh { name = "KalyanDivider" };
-            List<Vector3> verts = new List<Vector3>(sliceCount * 12);
-            List<Vector2> uvs = new List<Vector2>(sliceCount * 12);
-            List<int> tris = new List<int>(sliceCount * 24);
-
-            bool[] active = new bool[sliceCount];
-            for (int i = 0; i < sliceCount; i++)
-            {
-                active[i] = divWidths[i] > DividerMinActiveWidth;
-            }
-
-            const float baseSink = -0.04f;
-            float vScale = totalLength > 1f ? Mathf.Max(1f, Mathf.Round(totalLength * 0.5f)) / totalLength : 0.5f;
-
-            for (int i = 0; i < sliceCount; i++)
-            {
-                int next = (i + 1) % sliceCount;
-                if (!active[i] || !active[next]) continue;
-
-                int prev = (i - 1 + sliceCount) % sliceCount;
-                int next2 = (next + 1) % sliceCount;
-                bool isRunStart = !active[prev];
-                bool isRunEnd = !active[next2];
-
-                GetDividerRingPoints(centers[i], rights[i], divWidths[i], divHeights[i], baseSink,
-                    out Vector3 aLB, out Vector3 aLT, out Vector3 aRT, out Vector3 aRB);
-                GetDividerRingPoints(centers[next], rights[next], divWidths[next], divHeights[next], baseSink,
-                    out Vector3 bLB, out Vector3 bLT, out Vector3 bRT, out Vector3 bRB);
-
-                float v0 = dists[i] * vScale;
-                float v1 = (next == 0 ? totalLength : dists[next]) * vScale;
-
-                // Top UV picks planter green (0.68..0.98) for wide medians (>= 1.2m) or concrete grey (0.47..0.63) for thin dividers/barriers
-                float minSegW = Mathf.Min(divWidths[i], divWidths[next]);
-                float topU0 = minSegW >= 1.2f ? 0.68f : 0.48f;
-                float topU1 = minSegW >= 1.2f ? 0.98f : 0.62f;
-
-                // Left beveled curb face (yellow-black hazard stripes U=[0.02..0.44])
-                EmitDividerQuad(verts, uvs, tris, aLB, bLB, bLT, aLT, 0.02f, 0.44f, v0, v1);
-                // Top median/concrete cap
-                EmitDividerQuad(verts, uvs, tris, aLT, bLT, bRT, aRT, topU0, topU1, v0, v1);
-                // Right beveled curb face (yellow-black hazard stripes U=[0.44..0.02])
-                EmitDividerQuad(verts, uvs, tris, aRT, bRT, bRB, aRB, 0.44f, 0.02f, v0, v1);
-
-                // Cleanly cap start and end faces at open chowk gaps
-                if (isRunStart)
-                {
-                    EmitDividerQuad(verts, uvs, tris, aRB, aRT, aLT, aLB, 0.04f, 0.42f, 0f, 0.5f);
-                }
-                if (isRunEnd)
-                {
-                    EmitDividerQuad(verts, uvs, tris, bLB, bLT, bRT, bRB, 0.04f, 0.42f, 0f, 0.5f);
-                }
-            }
-
-            if (verts.Count > 0)
-            {
-                if (verts.Count > 60000) mesh.indexFormat = IndexFormat.UInt32;
-                mesh.SetVertices(verts);
-                mesh.SetUVs(0, uvs);
-                mesh.SetTriangles(tris, 0);
-                mesh.RecalculateNormals();
-            }
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        private static void GetDividerRingPoints(
-            Vector3 center,
-            Vector3 right,
-            float divW,
-            float divH,
-            float baseSink,
-            out Vector3 leftBase,
-            out Vector3 leftTop,
-            out Vector3 rightTop,
-            out Vector3 rightBase)
-        {
-            float halfBase = divW * 0.5f;
-            float bevelInset = Mathf.Min(halfBase * 0.22f, 0.10f);
-            float halfTop = Mathf.Max(0.04f, halfBase - bevelInset);
-            float h = Mathf.Max(0.20f, divH);
-
-            leftBase = center - right * halfBase + Vector3.up * baseSink;
-            rightBase = center + right * halfBase + Vector3.up * baseSink;
-            leftTop = center - right * halfTop + Vector3.up * h;
-            rightTop = center + right * halfTop + Vector3.up * h;
-        }
-
-        private static void EmitDividerQuad(
-            List<Vector3> verts,
-            List<Vector2> uvs,
-            List<int> tris,
-            Vector3 p0,
-            Vector3 p1,
-            Vector3 p2,
-            Vector3 p3,
-            float u0,
-            float u1,
-            float v0,
-            float v1)
-        {
-            int b = verts.Count;
-            verts.Add(p0); verts.Add(p1); verts.Add(p2); verts.Add(p3);
-            uvs.Add(new Vector2(u0, v0));
-            uvs.Add(new Vector2(u0, v1));
-            uvs.Add(new Vector2(u1, v1));
-            uvs.Add(new Vector2(u1, v0));
-            AddQuad(tris, b + 0, b + 1, b + 2, b + 3);
-        }
-
         private static Mesh BuildCurbStripsMesh(
             Vector3[] centers,
             Vector3[] tangents,
@@ -2224,17 +2266,19 @@ namespace KalyanRush.Editor
             float[] rightSignedOffsets,
             float[] dists,
             int sliceCount,
-            float totalLength)
+            float totalLength,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
+            float durgadiCurbClearR,
+            List<JunctionOpening> junctionOpenings)
         {
             const float curbWidth = 0.5f;
             const float curbTopY = 0.28f;
             const float curbBottomY = -0.30f;
 
-            int ringVertSlices = sliceCount + 1;
             float vScale = totalLength > 1f ? Mathf.Max(1f, Mathf.Round(totalLength * 0.2f)) / totalLength : 0.2f;
 
-            List<Vector3> verts = new List<Vector3>(ringVertSlices * 8);
-            List<Vector2> uvs = new List<Vector2>(ringVertSlices * 8);
+            List<Vector3> verts = new List<Vector3>(sliceCount * 16);
+            List<Vector2> uvs = new List<Vector2>(sliceCount * 16);
             List<int> tris = new List<int>(sliceCount * 36);
 
             for (int side = -1; side <= 1; side += 2)
@@ -2249,46 +2293,71 @@ namespace KalyanRush.Editor
                 Vector3[] innerCurve = BuildUnwrappedSignedOffsetCurve(centers, tangents, rights, baseOffs);
                 Vector3[] outerCurve = BuildUnwrappedSignedOffsetCurve(centers, tangents, rights, outerOffs);
 
-                int baseOffset = verts.Count;
-                for (int i = 0; i < ringVertSlices; i++)
+                bool[] activeSeg = new bool[sliceCount];
+                for (int i = 0; i < sliceCount; i++)
                 {
-                    int src = i < sliceCount ? i : 0;
-                    float d = i < sliceCount ? dists[i] : totalLength;
-                    Vector3 innerEdge = innerCurve[src];
-                    Vector3 outerEdge = outerCurve[src];
-                    float v = d * vScale;
+                    int next = (i + 1) % sliceCount;
+                    float sliceMidDist = ((i + 0.5f) / sliceCount) * totalLength;
+                    Vector2 midIn = new Vector2((innerCurve[i].x + innerCurve[next].x) * 0.5f, (innerCurve[i].z + innerCurve[next].z) * 0.5f);
+                    Vector2 midOut = new Vector2((outerCurve[i].x + outerCurve[next].x) * 0.5f, (outerCurve[i].z + outerCurve[next].z) * 0.5f);
 
-                    verts.Add(innerEdge + Vector3.up * curbBottomY);
-                    verts.Add(innerEdge + Vector3.up * curbTopY);
-                    verts.Add(outerEdge + Vector3.up * curbTopY);
-                    verts.Add(outerEdge + Vector3.up * curbBottomY);
-
-                    uvs.Add(new Vector2(0f, v));
-                    uvs.Add(new Vector2(0.35f, v));
-                    uvs.Add(new Vector2(0.70f, v));
-                    uvs.Add(new Vector2(1f, v));
+                    bool inChowk =
+                        KalyanRoadAndChowkBuilder.IsPointInsideAnyChowkOrDurgadiFillet(midIn, chowks, KalyanRoadAndChowkBuilder.ChowkFootpathClearMargin, durgadiCurbClearR) ||
+                        KalyanRoadAndChowkBuilder.IsPointInsideAnyChowkOrDurgadiFillet(midOut, chowks, KalyanRoadAndChowkBuilder.ChowkFootpathClearMargin, durgadiCurbClearR);
+                    bool inJunction = centers[i].y < SubRoadFlyoverThresholdY &&
+                                      IsInsideJunctionOpening(sliceMidDist, side, totalLen: totalLength, junctionOpenings, 0f);
+                    activeSeg[i] = !inChowk && !inJunction;
                 }
 
                 for (int i = 0; i < sliceCount; i++)
                 {
-                    int a = baseOffset + i * 4;
-                    int b = baseOffset + (i + 1) * 4;
+                    if (!activeSeg[i]) continue;
+                    int next = (i + 1) % sliceCount;
+                    int prev = (i - 1 + sliceCount) % sliceCount;
+                    int next2 = (next + 1) % sliceCount;
+
+                    Vector3 in0 = innerCurve[i];
+                    Vector3 out0 = outerCurve[i];
+                    Vector3 in1 = innerCurve[next];
+                    Vector3 out1 = outerCurve[next];
+
+                    float v0 = dists[i] * vScale;
+                    float v1 = (next == 0 ? totalLength : dists[next]) * vScale;
+
+                    int b = verts.Count;
+                    verts.Add(in0 + Vector3.up * curbBottomY);  // 0
+                    verts.Add(in0 + Vector3.up * curbTopY);     // 1
+                    verts.Add(out0 + Vector3.up * curbTopY);    // 2
+                    verts.Add(out0 + Vector3.up * curbBottomY); // 3
+                    verts.Add(in1 + Vector3.up * curbBottomY);  // 4
+                    verts.Add(in1 + Vector3.up * curbTopY);     // 5
+                    verts.Add(out1 + Vector3.up * curbTopY);    // 6
+                    verts.Add(out1 + Vector3.up * curbBottomY); // 7
+
+                    uvs.Add(new Vector2(0f, v0)); uvs.Add(new Vector2(0.35f, v0)); uvs.Add(new Vector2(0.70f, v0)); uvs.Add(new Vector2(1f, v0));
+                    uvs.Add(new Vector2(0f, v1)); uvs.Add(new Vector2(0.35f, v1)); uvs.Add(new Vector2(0.70f, v1)); uvs.Add(new Vector2(1f, v1));
+
                     if (side < 0)
                     {
-                        AddQuad(tris, a + 1, b + 1, b + 0, a + 0);
-                        AddQuad(tris, a + 2, b + 2, b + 1, a + 1);
-                        AddQuad(tris, a + 3, b + 3, b + 2, a + 2);
+                        AddQuad(tris, b + 1, b + 5, b + 4, b + 0);
+                        AddQuad(tris, b + 2, b + 6, b + 5, b + 1);
+                        AddQuad(tris, b + 3, b + 7, b + 6, b + 2);
+                        if (!activeSeg[prev]) AddQuad(tris, b + 0, b + 3, b + 2, b + 1);
+                        if (!activeSeg[next]) AddQuad(tris, b + 4, b + 5, b + 6, b + 7);
                     }
                     else
                     {
-                        AddQuad(tris, a + 0, b + 0, b + 1, a + 1);
-                        AddQuad(tris, a + 1, b + 1, b + 2, a + 2);
-                        AddQuad(tris, a + 2, b + 2, b + 3, a + 3);
+                        AddQuad(tris, b + 0, b + 4, b + 5, b + 1);
+                        AddQuad(tris, b + 1, b + 5, b + 6, b + 2);
+                        AddQuad(tris, b + 2, b + 6, b + 7, b + 3);
+                        if (!activeSeg[prev]) AddQuad(tris, b + 0, b + 1, b + 2, b + 3);
+                        if (!activeSeg[next]) AddQuad(tris, b + 4, b + 7, b + 6, b + 5);
                     }
                 }
             }
 
             Mesh mesh = new Mesh { name = "KalyanRoadCurbs" };
+            if (verts.Count > 60000) mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
@@ -2527,7 +2596,12 @@ namespace KalyanRush.Editor
             }
         }
 
-        private static int BuildTrackWalls(Transform trackRoot, BakedSplineAsset baked)
+        private static int BuildTrackWalls(
+            Transform trackRoot,
+            BakedSplineAsset baked,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
+            List<KalyanRoadAndChowkBuilder.SubRoadMouth> subRoadMouths,
+            List<JunctionOpening> junctionOpenings)
         {
             int trackWallLayer = LayerMask.NameToLayer("TrackWall");
             if (trackWallLayer < 0) trackWallLayer = 0;
@@ -2562,11 +2636,107 @@ namespace KalyanRush.Editor
             for (int i = 0; i < segCount; i++)
             {
                 int next = (i + 1) % segCount;
-                if (CreateWallBox(wallsRoot.transform, $"WallL_{i:0000}", wallCenterL[i], wallCenterL[next], trackWallLayer)) created++;
-                if (CreateWallBox(wallsRoot.transform, $"WallR_{i:0000}", wallCenterR[i], wallCenterR[next], trackWallLayer)) created++;
+                float segMidDist = ((i + 0.5f) / segCount) * totalLength;
+                bool isGround = centers[i].y < SubRoadFlyoverThresholdY;
+
+                Vector3 e0L = wallCenterL[i];
+                Vector3 e1L = wallCenterL[next];
+                if (!isGround || ClipWallSegmentOutsideChowks(ref e0L, ref e1L, chowks))
+                {
+                    Vector2 midLXZ = new Vector2((e0L.x + e1L.x) * 0.5f, (e0L.z + e1L.z) * 0.5f);
+                    bool cutL = isGround && IsInsideMainMouthWallCutout(midLXZ, segMidDist, -1, totalLength, subRoadMouths, junctionOpenings);
+                    if (!cutL && CreateWallBox(wallsRoot.transform, $"WallL_{i:0000}", e0L, e1L, trackWallLayer))
+                    {
+                        created++;
+                    }
+                }
+
+                Vector3 e0R = wallCenterR[i];
+                Vector3 e1R = wallCenterR[next];
+                if (!isGround || ClipWallSegmentOutsideChowks(ref e0R, ref e1R, chowks))
+                {
+                    Vector2 midRXZ = new Vector2((e0R.x + e1R.x) * 0.5f, (e0R.z + e1R.z) * 0.5f);
+                    bool cutR = isGround && IsInsideMainMouthWallCutout(midRXZ, segMidDist, +1, totalLength, subRoadMouths, junctionOpenings);
+                    if (!cutR && CreateWallBox(wallsRoot.transform, $"WallR_{i:0000}", e0R, e1R, trackWallLayer))
+                    {
+                        created++;
+                    }
+                }
             }
 
             return created;
+        }
+
+        private static bool ClipWallSegmentOutsideChowks(
+            ref Vector3 e0,
+            ref Vector3 e1,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks)
+        {
+            if (chowks == null || chowks.Count == 0) return true;
+
+            for (int c = 0; c < chowks.Count; c++)
+            {
+                KalyanRoadAndChowkBuilder.ResolvedChowk ch = chowks[c];
+                float clipR = ch.PlazaRadius + 0.15f;
+                float clipRSq = clipR * clipR;
+
+                Vector2 p0 = new Vector2(e0.x, e0.z) - ch.CenterXZ;
+                Vector2 p1 = new Vector2(e1.x, e1.z) - ch.CenterXZ;
+                bool in0 = p0.sqrMagnitude < clipRSq;
+                bool in1 = p1.sqrMagnitude < clipRSq;
+
+                if (in0 && in1) return false;
+                if (!in0 && !in1) continue;
+
+                // One endpoint sits inside plaza while the other exits: snap inside endpoint strictly onto Chowk rim
+                float lo = 0f;
+                float hi = 1f;
+                for (int iter = 0; iter < 12; iter++)
+                {
+                    float mid = (lo + hi) * 0.5f;
+                    bool midInside = Vector2.LerpUnclamped(p0, p1, mid).sqrMagnitude < clipRSq;
+                    if (in0)
+                    {
+                        if (midInside) lo = mid; else hi = mid;
+                    }
+                    else
+                    {
+                        if (midInside) hi = mid; else lo = mid;
+                    }
+                }
+
+                float hitT = in0 ? hi : lo;
+                Vector3 hitPt = Vector3.Lerp(e0, e1, hitT);
+                if (in0) e0 = hitPt; else e1 = hitPt;
+            }
+
+            return true;
+        }
+
+        private static bool IsInsideMainMouthWallCutout(
+            Vector2 wallMidXZ,
+            float segMidDist,
+            int sideSign,
+            float totalLen,
+            List<KalyanRoadAndChowkBuilder.SubRoadMouth> mouths,
+            List<JunctionOpening> junctionOpenings)
+        {
+            if (mouths != null)
+            {
+                for (int i = 0; i < mouths.Count; i++)
+                {
+                    KalyanRoadAndChowkBuilder.SubRoadMouth m = mouths[i];
+                    if (m.IsChowkMouth || m.MainSide != sideSign) continue;
+
+                    float clearR = m.RoadWidth * 0.42f;
+                    if ((wallMidXZ - m.MouthXZ).sqrMagnitude <= clearR * clearR)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return IsInsideJunctionOpening(segMidDist, sideSign, totalLen, junctionOpenings, -0.8f);
         }
 
         public static int BuildCenterDividerColliders(Transform trackRoot, BakedSplineAsset baked)
@@ -2587,7 +2757,7 @@ namespace KalyanRush.Editor
             divRoot.isStatic = true;
 
             float totalLen = baked.TotalLength;
-            const float step = 2.0f;
+            const float step = 1.0f;
             const float maxMergedLen = 28.0f;
             const float maxSagitta = 0.12f;
 
@@ -2598,11 +2768,13 @@ namespace KalyanRush.Editor
 
             for (float d = 0f; d < totalLen; d += step)
             {
-                baked.EvaluateCorridorAtDistance(d, out _, out _, out _, out _, out _, out float divW, out _);
-                bool active = divW > DividerMinActiveWidth;
-
                 float segStart = d;
                 float segEnd = Mathf.Min(totalLen, d + step);
+                float midD = (segStart + segEnd) * 0.5f;
+
+                bool active = IsSolidDividerSample(baked, segStart) &&
+                              IsSolidDividerSample(baked, midD) &&
+                              IsSolidDividerSample(baked, segEnd);
 
                 if (active)
                 {
@@ -2630,6 +2802,15 @@ namespace KalyanRush.Editor
             }
 
             return created;
+        }
+
+        private static bool IsSolidDividerSample(BakedSplineAsset baked, float dist)
+        {
+            baked.EvaluateCorridorAtDistance(dist, out Vector3 p, out _, out _, out _, out _, out float divW, out _);
+            if (divW <= DividerMinActiveWidth) return false;
+            int nearIdx = Mathf.Clamp(Mathf.RoundToInt(dist / BakedSplineAsset.SampleIntervalMeters), 0, Mathf.Max(0, baked.SampleCount - 1));
+            bool isFly = baked.IsSampleFlyover(nearIdx) || p.y > 0.25f;
+            return isFly || divW > KalyanRoadAndChowkBuilder.SmallDividerMaxWidth;
         }
 
         private static void EmitConsolidatedDividerRun(
@@ -2710,8 +2891,8 @@ namespace KalyanRush.Editor
             if (len < 0.25f) return;
 
             float minLocalDivW = Mathf.Min(divWMid, Mathf.Min(divW0, divW1));
-            // Slightly inset by 0.10m on each side for forgiving arcade grazing along variable-width medians
-            float colWidth = Mathf.Max(0.15f, minLocalDivW - 0.20f);
+            // Slightly inset by 0.08m on each side (0.16m total) for forgiving arcade grazing along solid medians & barriers
+            float colWidth = Mathf.Max(0.15f, minLocalDivW - 0.16f);
             float colHeight = Mathf.Max(1.30f, Mathf.Max(divHMid, Mathf.Max(divH0, divH1)) + 0.70f);
 
             GameObject go = new GameObject($"DividerCol_{index:000}");
@@ -2724,7 +2905,8 @@ namespace KalyanRush.Editor
 
             BoxCollider box = go.AddComponent<BoxCollider>();
             box.isTrigger = false;
-            box.size = new Vector3(colWidth, colHeight, len + 0.10f);
+            box.size = new Vector3(colWidth, colHeight, len + 0.35f);
+            box.sharedMaterial = KalyanColliderFixer.GetOrCreateLowFrictionWallMaterial();
         }
 
         private static bool CreateWallBox(Transform parent, string name, Vector3 e0, Vector3 e1, int layer)
@@ -2744,6 +2926,7 @@ namespace KalyanRush.Editor
             BoxCollider box = go.AddComponent<BoxCollider>();
             box.isTrigger = false;
             box.size = new Vector3(TrackWallThicknessMeters, TrackWallHeightMeters, len + 0.6f);
+            box.sharedMaterial = KalyanColliderFixer.GetOrCreateLowFrictionWallMaterial();
             return true;
         }
 
@@ -2781,13 +2964,14 @@ namespace KalyanRush.Editor
             return count;
         }
 
-        private static List<SubRoadStub> ParseAndClipSubRoads(
+        private static List<KalyanRoadAndChowkBuilder.SubRoadStubData> ParseAndClipSubRoads(
             string path,
             TrackCorridorConfigSO config,
             BakedSplineAsset baked,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             out int skippedPrivateCount)
         {
-            List<SubRoadStub> stubs = new List<SubRoadStub>(256);
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> stubs = new List<KalyanRoadAndChowkBuilder.SubRoadStubData>(256);
             skippedPrivateCount = 0;
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return stubs;
 
@@ -2798,6 +2982,19 @@ namespace KalyanRush.Editor
 
             List<Vector2> rawLine = new List<Vector2>(64);
             List<Vector2> subdivLine = new List<Vector2>(128);
+            bool hasDurgadiExclusion = false;
+            Vector2 durgadiCenterXZ = Vector2.zero;
+            float durgadiExcludeR = Mathf.Max(185.0f, config.DurgadiLayout.DisableOsmSubRoadsRadiusMeters);
+            if (chowks != null && chowks.Count > 0)
+            {
+                durgadiCenterXZ = chowks[0].CenterXZ;
+                hasDurgadiExclusion = true;
+            }
+            else if (baked != null && baked.SampleCount > 0)
+            {
+                durgadiCenterXZ = new Vector2(baked.Positions[0].x, baked.Positions[0].z);
+                hasDurgadiExclusion = true;
+            }
 
             for (int f = 0; f < features.Count; f++)
             {
@@ -2822,13 +3019,17 @@ namespace KalyanRush.Editor
                 }
 
                 string highway = GeoJsonMiniParser.GetString(props, "highway", "residential");
-                float roadWidth = ResolveSubRoadWidth(highway);
+                int lanes = props != null ? GeoJsonMiniParser.ExtractFirstInt(GeoJsonMiniParser.GetString(props, "lanes"), 0) : 0;
+                float explicitW = props != null && props.ContainsKey("width")
+                    ? (float)GeoJsonMiniParser.GetDouble(props, "width", 0.0)
+                    : 0f;
+                float roadWidth = ResolveSubRoadWidth(highway, lanes, explicitW);
                 string gType = GeoJsonMiniParser.GetString(geom, "type");
 
                 if (string.Equals(gType, "LineString", StringComparison.OrdinalIgnoreCase))
                 {
                     List<object> coords = GeoJsonMiniParser.AsList(geom["coordinates"]);
-                    ProcessSubRoadCoordList(coords, roadWidth, config, baked, rawLine, subdivLine, stubs);
+                    ProcessSubRoadCoordList(coords, roadWidth, config, baked, chowks, hasDurgadiExclusion, durgadiCenterXZ, durgadiExcludeR, rawLine, subdivLine, stubs);
                 }
                 else if (string.Equals(gType, "MultiLineString", StringComparison.OrdinalIgnoreCase))
                 {
@@ -2837,7 +3038,7 @@ namespace KalyanRush.Editor
                     for (int l = 0; l < lines.Count; l++)
                     {
                         List<object> coords = GeoJsonMiniParser.AsList(lines[l]);
-                        ProcessSubRoadCoordList(coords, roadWidth, config, baked, rawLine, subdivLine, stubs);
+                        ProcessSubRoadCoordList(coords, roadWidth, config, baked, chowks, hasDurgadiExclusion, durgadiCenterXZ, durgadiExcludeR, rawLine, subdivLine, stubs);
                     }
                 }
             }
@@ -2845,8 +3046,12 @@ namespace KalyanRush.Editor
             return stubs;
         }
 
-        private static float ResolveSubRoadWidth(string highway)
+        private static float ResolveSubRoadWidth(string highway, int lanes, float explicitWidth)
         {
+            if (explicitWidth >= 5.0f) return Mathf.Clamp(explicitWidth, 5.0f, 16.0f);
+            if (lanes >= 4) return 12.0f;
+            if (lanes == 3) return 10.5f;
+
             if (string.IsNullOrEmpty(highway)) return 6.0f;
             if (highway == "trunk" || highway == "primary" || highway.EndsWith("_link", StringComparison.Ordinal))
             {
@@ -2856,6 +3061,10 @@ namespace KalyanRush.Editor
             {
                 return 8.5f;
             }
+            if (highway == "footway" || highway == "path" || highway == "steps" || highway == "cycleway")
+            {
+                return 3.0f;
+            }
             return 6.0f;
         }
 
@@ -2864,9 +3073,13 @@ namespace KalyanRush.Editor
             float roadWidth,
             TrackCorridorConfigSO config,
             BakedSplineAsset baked,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
+            bool hasDurgadiExclusion,
+            Vector2 durgadiCenterXZ,
+            float durgadiExcludeRadius,
             List<Vector2> rawLine,
             List<Vector2> subdivLine,
-            List<SubRoadStub> stubs)
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> stubs)
         {
             if (coords == null || coords.Count < 2) return;
 
@@ -2887,7 +3100,7 @@ namespace KalyanRush.Editor
                 Vector2 a = rawLine[i];
                 Vector2 b = rawLine[i + 1];
                 float len = Vector2.Distance(a, b);
-                int steps = Mathf.Max(1, Mathf.CeilToInt(len / 4.0f));
+                int steps = Mathf.Max(1, Mathf.CeilToInt(len / 3.0f));
                 for (int s = 0; s < steps; s++)
                 {
                     subdivLine.Add(Vector2.Lerp(a, b, s / (float)steps));
@@ -2901,18 +3114,44 @@ namespace KalyanRush.Editor
                 Vector2 a = subdivLine[i];
                 Vector2 b = subdivLine[i + 1];
 
+                // Exclude ALL raw kalyan_roads.geojson segments within DisableOsmSubRoadsRadiusMeters (185m) of Durgadi Circle
+                bool clipEndAtDurgadi = false;
+                if (hasDurgadiExclusion)
+                {
+                    float dA = Vector2.Distance(a, durgadiCenterXZ);
+                    float dB = Vector2.Distance(b, durgadiCenterXZ);
+                    if (dA <= durgadiExcludeRadius + roadWidth * 0.5f && dB <= durgadiExcludeRadius + roadWidth * 0.5f)
+                    {
+                        FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
+                        continue;
+                    }
+                    float effExclude = durgadiExcludeRadius + roadWidth * 0.5f;
+                    if (dA <= effExclude && dB > effExclude)
+                    {
+                        float u = (effExclude - dA) / Mathf.Max(0.01f, dB - dA);
+                        a = Vector2.Lerp(a, b, Mathf.Clamp01(u));
+                        FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
+                    }
+                    else if (dB <= effExclude && dA > effExclude)
+                    {
+                        float u = (effExclude - dA) / Mathf.Max(0.01f, dB - dA);
+                        b = Vector2.Lerp(a, b, Mathf.Clamp01(u));
+                        clipEndAtDurgadi = true;
+                    }
+                }
+
                 int idxA = FindNearestSampleIndex(a, baked, out float distA);
                 int idxB = FindNearestSampleIndex(b, baked, out float distB);
 
                 if (distA > SubRoadSearchRadius && distB > SubRoadSearchRadius)
                 {
-                    FlushSubRoadStub(currentStubXZ, roadWidth, baked, stubs);
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
                     continue;
                 }
 
                 Vector2 segDelta = b - a;
                 float segLen = segDelta.magnitude;
-                if (segLen < 0.25f) continue;
+                if (segLen < 0.20f) continue;
 
                 float localHalfW = Mathf.Max(baked.RoadWidths[idxA], baked.RoadWidths[idxB]) * 0.5f;
                 Vector3 rawTan = baked.Tangents[idxA];
@@ -2920,18 +3159,41 @@ namespace KalyanRush.Editor
                 mainTanXZ = mainTanXZ.sqrMagnitude > 0.0001f ? mainTanXZ.normalized : Vector2.up;
                 Vector2 segDir = segDelta / segLen;
 
-                // Strip overlapping parallel main-road centerlines
-                if (distA <= localHalfW + 1.5f &&
+                bool onGroundMain = baked.Positions[idxA].y < SubRoadFlyoverThresholdY && baked.Positions[idxB].y < SubRoadFlyoverThresholdY;
+
+                // Strip overlapping parallel main-road centerlines on ground level (keep under-flyover crossings intact!)
+                if (onGroundMain &&
+                    distA <= localHalfW + 1.5f &&
                     distB <= localHalfW + 1.5f &&
-                    Mathf.Abs(Vector2.Dot(segDir, mainTanXZ)) > 0.80f)
+                    Mathf.Abs(Vector2.Dot(segDir, mainTanXZ)) > 0.78f)
                 {
-                    FlushSubRoadStub(currentStubXZ, roadWidth, baked, stubs);
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
+                    continue;
+                }
+
+                // Clip away segments deeply inside ANY Chowk Plaza center (allow 1.2m underlap under Plaza Y=+0.004m)
+                bool aInChowkCore = KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(a, chowks, -1.2f);
+                bool bInChowkCore = KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(b, chowks, -1.2f);
+                if (aInChowkCore && bInChowkCore)
+                {
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
+                    continue;
+                }
+
+                // Clip away segments inside ground-level Main Road asphalt core (allow 0.9m underlap under Y=0.0m)
+                float sideEdgeA = GetSideOuterExtent(baked, idxA, Vector2.Dot(a - new Vector2(baked.Positions[idxA].x, baked.Positions[idxA].z), new Vector2(baked.RightVectors[idxA].x, baked.RightVectors[idxA].z)) >= 0f ? 1 : -1);
+                float sideEdgeB = GetSideOuterExtent(baked, idxB, Vector2.Dot(b - new Vector2(baked.Positions[idxB].x, baked.Positions[idxB].z), new Vector2(baked.RightVectors[idxB].x, baked.RightVectors[idxB].z)) >= 0f ? 1 : -1);
+                bool aInMainCore = onGroundMain && distA <= sideEdgeA - 0.9f;
+                bool bInMainCore = onGroundMain && distB <= sideEdgeB - 0.9f;
+                if (aInMainCore && bInMainCore)
+                {
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
                     continue;
                 }
 
                 if (distA > SubRoadClipRadius && distB > SubRoadClipRadius)
                 {
-                    FlushSubRoadStub(currentStubXZ, roadWidth, baked, stubs);
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
                     continue;
                 }
 
@@ -2943,7 +3205,7 @@ namespace KalyanRush.Editor
                 {
                     float u = (distA - SubRoadClipRadius) / Mathf.Max(0.01f, distA - distB);
                     clippedA = Vector2.Lerp(a, b, Mathf.Clamp01(u));
-                    FlushSubRoadStub(currentStubXZ, roadWidth, baked, stubs);
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
                 }
                 else if (distB > SubRoadClipRadius && distA <= SubRoadClipRadius)
                 {
@@ -2952,7 +3214,20 @@ namespace KalyanRush.Editor
                     breaksAfterB = true;
                 }
 
-                if ((clippedB - clippedA).sqrMagnitude >= 0.09f)
+                if (bInChowkCore && !aInChowkCore)
+                {
+                    breaksAfterB = true;
+                }
+                if (bInMainCore && !aInMainCore)
+                {
+                    breaksAfterB = true;
+                }
+                if ((aInChowkCore && !bInChowkCore) || (aInMainCore && !bInMainCore))
+                {
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
+                }
+
+                if ((clippedB - clippedA).sqrMagnitude >= 0.04f)
                 {
                     if (currentStubXZ.Count == 0)
                     {
@@ -2960,26 +3235,25 @@ namespace KalyanRush.Editor
                     }
                     else if ((currentStubXZ[currentStubXZ.Count - 1] - clippedA).sqrMagnitude > 0.25f)
                     {
-                        FlushSubRoadStub(currentStubXZ, roadWidth, baked, stubs);
+                        FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
                         currentStubXZ.Add(clippedA);
                     }
                     currentStubXZ.Add(clippedB);
                 }
 
-                if (breaksAfterB)
+                if (breaksAfterB || clipEndAtDurgadi)
                 {
-                    FlushSubRoadStub(currentStubXZ, roadWidth, baked, stubs);
+                    FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
                 }
             }
 
-            FlushSubRoadStub(currentStubXZ, roadWidth, baked, stubs);
+            FlushSubRoadStub(currentStubXZ, roadWidth, stubs);
         }
 
         private static void FlushSubRoadStub(
             List<Vector2> ptsXZ,
             float width,
-            BakedSplineAsset baked,
-            List<SubRoadStub> stubs)
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> stubs)
         {
             if (ptsXZ.Count < 2)
             {
@@ -3002,220 +3276,55 @@ namespace KalyanRush.Editor
             List<Vector3> pts3D = new List<Vector3>(ptsXZ.Count);
             for (int i = 0; i < ptsXZ.Count; i++)
             {
-                Vector2 p = ptsXZ[i];
-                int nearIdx = FindNearestSampleIndex(p, baked, out float dist);
-                Vector3 mainPos = baked.Positions[nearIdx];
-                float halfW = GetMaxOuterExtent(baked, nearIdx);
-
-                // Keep roads passing under Flyover (Elevation >= 1.5m) AND ground-level attachments strictly at Y = -0.02m
-                float y = SubRoadY;
-                if (mainPos.y > 0.01f && mainPos.y < SubRoadFlyoverThresholdY && dist < halfW + 8.0f)
-                {
-                    float blend = Mathf.Clamp01((dist - halfW) / 8.0f);
-                    y = Mathf.Lerp(mainPos.y + SubRoadY, SubRoadY, blend);
-                }
-
-                pts3D.Add(new Vector3(p.x, y, p.y));
+                // Ground sub-roads & under-flyover roads strictly at Y = -0.005m (flush with 0.0m track & +0.004m plazas)
+                pts3D.Add(new Vector3(ptsXZ[i].x, SubRoadY, ptsXZ[i].y));
             }
 
-            stubs.Add(new SubRoadStub { Points3D = pts3D, Width = width });
+            stubs.Add(new KalyanRoadAndChowkBuilder.SubRoadStubData { Points3D = pts3D, Width = width });
             ptsXZ.Clear();
         }
 
-        private static void BuildCombinedSubRoadsObject(List<SubRoadStub> stubs, PaletteSet palette)
+        private static List<JunctionOpening> BuildJunctionOpeningsFromMouths(
+            List<KalyanRoadAndChowkBuilder.SubRoadMouth> mouths,
+            BakedSplineAsset baked)
         {
-            if (stubs == null || stubs.Count == 0) return;
+            List<JunctionOpening> openings = new List<JunctionOpening>(mouths != null ? mouths.Count : 0);
+            if (mouths == null) return openings;
 
-            List<CombineInstance> parts = new List<CombineInstance>(stubs.Count);
-            List<Mesh> tempMeshes = new List<Mesh>(stubs.Count);
-
-            for (int s = 0; s < stubs.Count; s++)
+            for (int i = 0; i < mouths.Count; i++)
             {
-                Mesh ribbon = ExtrudeSubRoadRibbon(stubs[s]);
-                if (ribbon == null || ribbon.vertexCount == 0) continue;
-                parts.Add(new CombineInstance { mesh = ribbon, transform = Matrix4x4.identity });
-                tempMeshes.Add(ribbon);
-            }
+                KalyanRoadAndChowkBuilder.SubRoadMouth m = mouths[i];
+                if (m.IsChowkMouth || m.MainSide == 0) continue;
 
-            if (parts.Count == 0) return;
+                int idx = Mathf.Clamp(Mathf.RoundToInt(m.SplineDistance / BakedSplineAsset.SampleIntervalMeters), 0, Mathf.Max(0, baked.SampleCount - 1));
+                Vector3 mainPos = baked.Positions[idx];
+                Vector3 mainTan = baked.Tangents[idx];
+                Vector3 mainRight = baked.RightVectors[idx];
 
-            Mesh combined = new Mesh { name = "KalyanSubRoads" };
-            int totalVerts = 0;
-            for (int i = 0; i < parts.Count; i++) totalVerts += parts[i].mesh.vertexCount;
-            if (totalVerts > 65000) combined.indexFormat = IndexFormat.UInt32;
-
-            combined.CombineMeshes(parts.ToArray(), mergeSubMeshes: true, useMatrices: false);
-            combined.RecalculateNormals();
-            combined.RecalculateBounds();
-            AssetDatabase.CreateAsset(combined, SubRoadsMeshPath);
-            Mesh savedSubRoads = AssetDatabase.LoadAssetAtPath<Mesh>(SubRoadsMeshPath);
-
-            for (int i = 0; i < tempMeshes.Count; i++)
-            {
-                if (tempMeshes[i] != null) UnityEngine.Object.DestroyImmediate(tempMeshes[i]);
-            }
-
-            GameObject go = new GameObject("KalyanSubRoads");
-            go.isStatic = true;
-            go.AddComponent<MeshFilter>().sharedMesh = savedSubRoads;
-            MeshRenderer mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = palette.ShopShutterDark;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-        }
-
-        private static Mesh ExtrudeSubRoadRibbon(SubRoadStub stub)
-        {
-            List<Vector3> pts = stub.Points3D;
-            if (pts == null || pts.Count < 2) return null;
-
-            int n = pts.Count;
-            float halfW = stub.Width * 0.5f;
-            Vector3[] verts = new Vector3[n * 2];
-            Vector2[] uvs = new Vector2[n * 2];
-            int[] tris = new int[(n - 1) * 6];
-
-            float accumDist = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                if (i > 0) accumDist += Vector3.Distance(pts[i - 1], pts[i]);
-
-                Vector3 prev = pts[Mathf.Max(0, i - 1)];
-                Vector3 next = pts[Mathf.Min(n - 1, i + 1)];
-                Vector3 fwd = new Vector3(next.x - prev.x, 0f, next.z - prev.z);
-                fwd = fwd.sqrMagnitude > 0.0001f ? fwd.normalized : Vector3.forward;
-
-                Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
-                verts[i * 2] = pts[i] - right * halfW;
-                verts[i * 2 + 1] = pts[i] + right * halfW;
-
-                float v = accumDist * 0.12f;
-                uvs[i * 2] = new Vector2(0f, v);
-                uvs[i * 2 + 1] = new Vector2(1f, v);
-            }
-
-            for (int i = 0; i < n - 1; i++)
-            {
-                int l0 = i * 2;
-                int r0 = i * 2 + 1;
-                int l1 = (i + 1) * 2;
-                int r1 = (i + 1) * 2 + 1;
-                int t = i * 6;
-                tris[t] = l0;     tris[t + 1] = l1; tris[t + 2] = r1;
-                tris[t + 3] = l0; tris[t + 4] = r1; tris[t + 5] = r0;
-            }
-
-            Mesh m = new Mesh();
-            m.vertices = verts;
-            m.uv = uvs;
-            m.triangles = tris;
-            m.RecalculateNormals();
-            return m;
-        }
-
-        private static List<JunctionOpening> DetectGroundLevelJunctions(List<SubRoadStub> stubs, BakedSplineAsset baked)
-        {
-            List<JunctionOpening> raw = new List<JunctionOpening>(64);
-            if (stubs == null || stubs.Count == 0) return raw;
-
-            float totalLen = baked.TotalLength;
-            for (int s = 0; s < stubs.Count; s++)
-            {
-                SubRoadStub stub = stubs[s];
-                List<Vector3> pts = stub.Points3D;
-                if (pts == null || pts.Count < 2) continue;
-
-                bool recordedLeft = false;
-                bool recordedRight = false;
-
-                for (int i = 0; i < pts.Count; i++)
+                openings.Add(new JunctionOpening
                 {
-                    Vector2 ptXZ = new Vector2(pts[i].x, pts[i].z);
-                    int idx = FindNearestSampleIndex(ptXZ, baked, out float dist);
-                    Vector3 mainPos = baked.Positions[idx];
-                    if (mainPos.y >= SubRoadFlyoverThresholdY) continue;
-
-                    Vector3 mainRight = baked.RightVectors[idx];
-                    Vector3 mainTan = baked.Tangents[idx];
-                    Vector2 mainRightXZ = new Vector2(mainRight.x, mainRight.z).normalized;
-                    Vector2 mainTanXZ = new Vector2(mainTan.x, mainTan.z).normalized;
-
-                    float maxExtent = GetMaxOuterExtent(baked, idx);
-                    if (dist > maxExtent + FootpathOuterMargin + 4.5f) continue;
-
-                    for (int dir = -1; dir <= 1; dir += 2)
-                    {
-                        int probe = i + dir;
-                        if (probe < 0 || probe >= pts.Count) continue;
-
-                        Vector2 farthestXZ = ptXZ;
-                        float farthestDist = dist;
-                        int stepLimit = Mathf.Min(pts.Count - 1, Mathf.Max(0, i + dir * 4));
-                        for (int k = i; k != stepLimit + dir; k += dir)
-                        {
-                            if (k < 0 || k >= pts.Count) break;
-                            Vector2 candXZ = new Vector2(pts[k].x, pts[k].z);
-                            FindNearestSampleIndex(candXZ, baked, out float candDist);
-                            if (candDist > farthestDist)
-                            {
-                                farthestDist = candDist;
-                                farthestXZ = candXZ;
-                            }
-                        }
-
-                        Vector2 relXZ = farthestXZ - new Vector2(mainPos.x, mainPos.z);
-                        int sideSign = Vector2.Dot(relXZ, mainRightXZ) >= 0f ? 1 : -1;
-                        float mainSideEdge = GetSideOuterExtent(baked, idx, sideSign);
-                        if (farthestDist < mainSideEdge + FootpathOuterMargin + 2.0f) continue;
-                        if ((sideSign < 0 && recordedLeft) || (sideSign > 0 && recordedRight)) continue;
-
-                        if (sideSign < 0) recordedLeft = true;
-                        else recordedRight = true;
-
-                        raw.Add(new JunctionOpening
-                        {
-                            SplineDistance = idx * BakedSplineAsset.SampleIntervalMeters,
-                            Side = sideSign,
-                            SubRoadWidth = stub.Width,
-                            OpeningWidth = stub.Width + 3.0f,
-                            RoadHalfWidth = mainSideEdge,
-                            RoadPos = mainPos,
-                            RoadTangentXZ = mainTanXZ,
-                            RoadRightXZ = mainRightXZ
-                        });
-                    }
-                }
+                    SplineDistance = m.SplineDistance,
+                    Side = m.MainSide,
+                    SubRoadWidth = m.RoadWidth,
+                    OpeningWidth = m.MainProjectedOpening,
+                    RoadHalfWidth = GetSideOuterExtent(baked, idx, m.MainSide),
+                    RoadPos = mainPos,
+                    RoadTangentXZ = new Vector2(mainTan.x, mainTan.z).normalized,
+                    RoadRightXZ = new Vector2(mainRight.x, mainRight.z).normalized
+                });
             }
 
-            List<JunctionOpening> deduped = new List<JunctionOpening>(raw.Count);
-            for (int i = 0; i < raw.Count; i++)
-            {
-                JunctionOpening cand = raw[i];
-                bool merged = false;
-                for (int j = 0; j < deduped.Count; j++)
-                {
-                    JunctionOpening ex = deduped[j];
-                    if (ex.Side != cand.Side) continue;
-                    float delta = Mathf.Abs(ex.SplineDistance - cand.SplineDistance);
-                    float wrapped = Mathf.Min(delta, totalLen - delta);
-                    float mergeThresh = Mathf.Max(ex.OpeningWidth, cand.OpeningWidth) * 0.65f;
-                    if (wrapped < mergeThresh)
-                    {
-                        if (cand.SubRoadWidth > ex.SubRoadWidth) deduped[j] = cand;
-                        merged = true;
-                        break;
-                    }
-                }
-                if (!merged) deduped.Add(cand);
-            }
-
-            return deduped;
+            return openings;
         }
 
         private static void BuildFootpathsObject(
             BakedSplineAsset baked,
+            TrackCorridorConfigSO corridorConfig,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             List<JunctionOpening> junctionOpenings,
             Material footpathMat)
         {
+            float durgadiFilletClearR = KalyanRoadAndChowkBuilder.GetDurgadiFilletClearRadius(corridorConfig, chowks);
             float totalLen = baked.TotalLength;
             const float step = 4.0f;
             int sliceCount = Mathf.Max(24, Mathf.CeilToInt(totalLen / step));
@@ -3251,25 +3360,47 @@ namespace KalyanRush.Editor
             List<int> tris = new List<int>(sliceCount * 36);
             const float bottomY = -0.35f;
 
-            for (int i = 0; i < sliceCount; i++)
+            for (int side = -1; side <= 1; side += 2)
             {
-                int next = (i + 1) % sliceCount;
-                if (!valid[i] || !valid[next]) continue;
+                Vector3[] curveIn = side < 0 ? leftIn : rightIn;
+                Vector3[] curveOut = side < 0 ? leftOut : rightOut;
 
-                float sliceMidDist = ((i + 0.5f) / sliceCount) * totalLen;
-                float top0 = centers[i].y + FootpathHeightMeters;
-                float top1 = centers[next].y + FootpathHeightMeters;
-                float v0 = i * 0.25f;
-                float v1 = (i + 1) * 0.25f;
-
-                for (int side = -1; side <= 1; side += 2)
+                bool[] activeSeg = new bool[sliceCount];
+                for (int i = 0; i < sliceCount; i++)
                 {
-                    if (IsInsideJunctionOpening(sliceMidDist, side, totalLen, junctionOpenings, 0f)) continue;
+                    int next = (i + 1) % sliceCount;
+                    if (!valid[i] || !valid[next])
+                    {
+                        activeSeg[i] = false;
+                        continue;
+                    }
 
-                    Vector3 in0 = side < 0 ? leftIn[i] : rightIn[i];
-                    Vector3 out0 = side < 0 ? leftOut[i] : rightOut[i];
-                    Vector3 in1 = side < 0 ? leftIn[next] : rightIn[next];
-                    Vector3 out1 = side < 0 ? leftOut[next] : rightOut[next];
+                    float sliceMidDist = ((i + 0.5f) / sliceCount) * totalLen;
+                    Vector2 inMidXZ = new Vector2((curveIn[i].x + curveIn[next].x) * 0.5f, (curveIn[i].z + curveIn[next].z) * 0.5f);
+                    Vector2 outMidXZ = new Vector2((curveOut[i].x + curveOut[next].x) * 0.5f, (curveOut[i].z + curveOut[next].z) * 0.5f);
+
+                    bool inChowk =
+                        KalyanRoadAndChowkBuilder.IsPointInsideAnyChowkOrDurgadiFillet(inMidXZ, chowks, KalyanRoadAndChowkBuilder.ChowkFootpathClearMargin, durgadiFilletClearR) ||
+                        KalyanRoadAndChowkBuilder.IsPointInsideAnyChowkOrDurgadiFillet(outMidXZ, chowks, KalyanRoadAndChowkBuilder.ChowkFootpathClearMargin, durgadiFilletClearR);
+                    bool inJunction = IsInsideJunctionOpening(sliceMidDist, side, totalLen, junctionOpenings, 0f);
+                    activeSeg[i] = !inChowk && !inJunction;
+                }
+
+                for (int i = 0; i < sliceCount; i++)
+                {
+                    if (!activeSeg[i]) continue;
+                    int next = (i + 1) % sliceCount;
+                    int prev = (i - 1 + sliceCount) % sliceCount;
+
+                    float top0 = centers[i].y + FootpathHeightMeters;
+                    float top1 = centers[next].y + FootpathHeightMeters;
+                    float v0 = i * 0.25f;
+                    float v1 = (i + 1) * 0.25f;
+
+                    Vector3 in0 = curveIn[i];
+                    Vector3 out0 = curveOut[i];
+                    Vector3 in1 = curveIn[next];
+                    Vector3 out1 = curveOut[next];
 
                     Vector3 p0InBot = new Vector3(in0.x, bottomY, in0.z);
                     Vector3 p0InTop = new Vector3(in0.x, top0, in0.z);
@@ -3293,12 +3424,16 @@ namespace KalyanRush.Editor
                         AddQuad(tris, b + 1, b + 5, b + 4, b + 0);
                         AddQuad(tris, b + 2, b + 6, b + 5, b + 1);
                         AddQuad(tris, b + 3, b + 7, b + 6, b + 2);
+                        if (!activeSeg[prev]) AddQuad(tris, b + 0, b + 3, b + 2, b + 1);
+                        if (!activeSeg[next]) AddQuad(tris, b + 4, b + 5, b + 6, b + 7);
                     }
                     else
                     {
                         AddQuad(tris, b + 0, b + 4, b + 5, b + 1);
                         AddQuad(tris, b + 1, b + 5, b + 6, b + 2);
                         AddQuad(tris, b + 2, b + 6, b + 7, b + 3);
+                        if (!activeSeg[prev]) AddQuad(tris, b + 0, b + 1, b + 2, b + 3);
+                        if (!activeSeg[next]) AddQuad(tris, b + 4, b + 7, b + 6, b + 5);
                     }
                 }
             }
@@ -3481,15 +3616,16 @@ namespace KalyanRush.Editor
             return pois;
         }
 
-        private static List<LandmarkRecord> ParseLandmarksJson(string path)
+        private static List<LandmarkRecord> ParseLandmarksJson(string path, out List<LandmarkRecord> pinnedLandmarks)
         {
-            List<LandmarkRecord> result = new List<LandmarkRecord>(24);
-            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return result;
+            List<LandmarkRecord> allRecords = new List<LandmarkRecord>(24);
+            pinnedLandmarks = new List<LandmarkRecord>(24);
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return allRecords;
 
             object rootObj = GeoJsonMiniParser.Parse(File.ReadAllText(path));
             Dictionary<string, object> dict = GeoJsonMiniParser.AsDict(rootObj);
             List<object> items = GeoJsonMiniParser.AsList(dict?["landmarks"]);
-            if (items == null) return result;
+            if (items == null) return allRecords;
 
             List<string> unpinnedZeroEntries = new List<string>(16);
 
@@ -3501,13 +3637,8 @@ namespace KalyanRush.Editor
                 string lmName = GeoJsonMiniParser.GetString(item, "name");
                 double lat = GeoJsonMiniParser.GetDouble(item, "lat", 0.0);
                 double lon = GeoJsonMiniParser.GetDouble(item, "lon", 0.0);
-                if (Math.Abs(lat) < 0.00001 && Math.Abs(lon) < 0.00001)
-                {
-                    unpinnedZeroEntries.Add(lmName);
-                    continue;
-                }
 
-                result.Add(new LandmarkRecord
+                LandmarkRecord rec = new LandmarkRecord
                 {
                     Name = lmName,
                     Lat = lat,
@@ -3516,7 +3647,16 @@ namespace KalyanRush.Editor
                     Floors = GeoJsonMiniParser.GetInt(item, "floors", 3),
                     FacadeHex = GeoJsonMiniParser.GetString(item, "facadeHex", "#EAE0CC"),
                     SignHex = GeoJsonMiniParser.GetString(item, "signHex", "#1C4E80")
-                });
+                };
+                allRecords.Add(rec);
+
+                if (Math.Abs(lat) < 0.00001 && Math.Abs(lon) < 0.00001)
+                {
+                    unpinnedZeroEntries.Add(lmName);
+                    continue;
+                }
+
+                pinnedLandmarks.Add(rec);
             }
 
             if (unpinnedZeroEntries.Count > 0)
@@ -3525,25 +3665,117 @@ namespace KalyanRush.Editor
                           string.Join(", ", unpinnedZeroEntries));
             }
 
-            return result;
+            return allRecords;
         }
 
         private static int BuildHeroLandmarks(
-            List<LandmarkRecord> landmarks,
+            List<LandmarkRecord> pinnedLandmarks,
+            List<LandmarkRecord> allLandmarkTemplates,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             TrackCorridorConfigSO corridorConfig,
             BakedSplineAsset baked,
             PaletteSet palette,
             List<OpenGroundZone> openGrounds,
             out List<HeroClearZone> heroClearZones)
         {
-            heroClearZones = new List<HeroClearZone>(landmarks.Count);
+            heroClearZones = new List<HeroClearZone>(pinnedLandmarks.Count + (chowks != null ? chowks.Count : 0));
             GameObject heroRoot = new GameObject("KalyanHeroLandmarks");
             heroRoot.isStatic = true;
 
-            int placed = 0;
-            for (int i = 0; i < landmarks.Count; i++)
+            Dictionary<string, LandmarkRecord> byName = new Dictionary<string, LandmarkRecord>(StringComparer.OrdinalIgnoreCase);
+            if (allLandmarkTemplates != null)
             {
-                LandmarkRecord lm = landmarks[i];
+                for (int i = 0; i < allLandmarkTemplates.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(allLandmarkTemplates[i].Name) && !byName.ContainsKey(allLandmarkTemplates[i].Name))
+                    {
+                        byName[allLandmarkTemplates[i].Name] = allLandmarkTemplates[i];
+                    }
+                }
+            }
+
+            HashSet<string> linkedChowkNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int placed = 0;
+
+            // 1. Place every ChowkConfig linked landmark DEAD-CENTER inside its circular island (Y = 0.24m)
+            if (chowks != null)
+            {
+                for (int c = 0; c < chowks.Count; c++)
+                {
+                    KalyanRoadAndChowkBuilder.ResolvedChowk ch = chowks[c];
+                    heroClearZones.Add(new HeroClearZone
+                    {
+                        CenterSplineDist = ch.NearestSplineDist,
+                        CenterXZ = ch.CenterXZ,
+                        HalfSpanAlongRoad = ch.PlazaRadius + KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin,
+                        FootprintRadius = ch.PlazaRadius + KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin,
+                        SideSign = 0,
+                        IsCorridorHero = false
+                    });
+
+                    if (string.IsNullOrEmpty(ch.LinkedLandmarkName)) continue;
+                    linkedChowkNames.Add(ch.LinkedLandmarkName);
+
+                    if (!byName.TryGetValue(ch.LinkedLandmarkName, out LandmarkRecord lm))
+                    {
+                        lm = new LandmarkRecord
+                        {
+                            Name = ch.LinkedLandmarkName,
+                            Type = "ChowkMonument",
+                            Floors = 2,
+                            FacadeHex = "#D9A95B",
+                            SignHex = "#F97316"
+                        };
+                    }
+
+                    Vector3 toApproach = new Vector3(-ch.ApproachTangentXZ.x, 0f, -ch.ApproachTangentXZ.y);
+                    Quaternion lookApproach = toApproach.sqrMagnitude > 0.001f ? Quaternion.LookRotation(toApproach.normalized, Vector3.up) : Quaternion.identity;
+                    Vector3 centerOnIsland = new Vector3(ch.Center.x, 0.24f, ch.Center.z);
+
+                    GetHeroFootprintDimensions(lm.Type, out float halfW, out float halfDepth);
+                    string safeName = "Hero_" + lm.Name.Replace(" ", "_").Replace("(", "").Replace(")", "");
+                    Transform root = new GameObject(safeName).transform;
+                    root.SetParent(heroRoot.transform, false);
+                    root.SetPositionAndRotation(centerOnIsland, lookApproach);
+                    root.gameObject.isStatic = true;
+
+                    Material facadeMat = MapHexToPaletteMaterial(lm.FacadeHex, palette, palette.FacadeCream);
+                    Material signMat = MapHexToPaletteMaterial(lm.SignHex, palette, palette.SignBlue);
+                    float height = Mathf.Max(1, lm.Floors) * 3.3f;
+
+                    Vector3 signLocalPos = new Vector3(0f, 1.8f, 1.65f);
+                    float signWidth = 3.2f;
+
+                    BuildHeroGeometry(lm.Type, root, halfW, halfDepth, height, facadeMat, signMat, palette, ref signLocalPos, ref signWidth);
+
+                    const float signH = 0.90f;
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Hero_SignBoard", root,
+                        signLocalPos, new Vector3(signWidth, signH, 0.24f), signMat);
+
+                    if (palette.SharedFont != null && palette.SharedFontMat != null)
+                    {
+                        Color textCol = (signMat == palette.SignYellow) ? new Color32(28, 30, 36, 255) : Color.white;
+                        Vector3 signForwardWorld = root.rotation * Vector3.forward;
+                        CreateSharedTmpLabel("Hero_SignLabel", root,
+                            root.TransformPoint(signLocalPos + new Vector3(0f, 0f, 0.16f)),
+                            Quaternion.LookRotation(-signForwardWorld, Vector3.up),
+                            new Vector2(signWidth * 0.92f, signH * 0.80f),
+                            lm.Name, textCol, 0.55f, 3.8f, palette.SharedFont, palette.SharedFontMat);
+                    }
+
+                    placed++;
+                }
+            }
+
+            // 2. Place remaining pinned Hero Landmarks along the roadside (NEVER duplicate Chowk-linked landmarks)
+            for (int i = 0; i < pinnedLandmarks.Count; i++)
+            {
+                LandmarkRecord lm = pinnedLandmarks[i];
+                if (!string.IsNullOrEmpty(lm.Name) && linkedChowkNames.Contains(lm.Name))
+                {
+                    continue;
+                }
+
                 Vector2 gpsXZ = GpsToUnityXZ(lm.Lat, lm.Lon, corridorConfig);
                 int nearIdx = FindNearestSampleIndex(gpsXZ, baked, out float actualDist);
 
@@ -3565,6 +3797,15 @@ namespace KalyanRush.Editor
                         roadPos.x + outward.x * (sideEdgeDist + FootpathOuterMargin + halfDepth + 0.25f),
                         0f,
                         roadPos.z + outward.z * (sideEdgeDist + FootpathOuterMargin + halfDepth + 0.25f));
+
+                if (!isSkylineFar && KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(
+                        new Vector2(heroPos.x, heroPos.z), chowks, KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin, out KalyanRoadAndChowkBuilder.ResolvedChowk pushCh))
+                {
+                    Vector2 pushDir = (new Vector2(heroPos.x, heroPos.z) - pushCh.CenterXZ);
+                    pushDir = pushDir.sqrMagnitude > 0.01f ? pushDir.normalized : new Vector2(outward.x, outward.z);
+                    Vector2 pushed = pushCh.CenterXZ + pushDir * (pushCh.PlazaRadius + KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin + halfDepth);
+                    heroPos = new Vector3(pushed.x, 0f, pushed.y);
+                }
 
                 if (string.Equals(lm.Type, "OpenGround", StringComparison.OrdinalIgnoreCase))
                 {
@@ -3658,14 +3899,54 @@ namespace KalyanRush.Editor
                     break;
 
                 case "ClockTower":
-                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Plinth", root, new Vector3(0f, 0.9f, 0f), new Vector3(7.2f, 1.8f, 7.2f), palette.FortBasaltStone);
-                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Shaft", root, new Vector3(0f, 7.2f, 0f), new Vector3(4.2f, 10.8f, 4.2f), facadeMat);
-                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Belfry", root, new Vector3(0f, 13.6f, 0f), new Vector3(4.8f, 2.2f, 4.8f), palette.FortBasaltStone);
-                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_DialFront", root, new Vector3(0f, 11.2f, 2.15f), new Vector3(2.4f, 2.4f, 0.25f), palette.SignYellow);
-                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_DialBack", root, new Vector3(0f, 11.2f, -2.15f), new Vector3(2.4f, 2.4f, 0.25f), palette.SignYellow);
-                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Spire", root, new Vector3(0f, 16.0f, 0f), new Vector3(2.0f, 2.8f, 2.0f), palette.SignRed);
-                    signLocalPos = new Vector3(0f, 4.2f, 3.7f);
-                    signWidth = 9.5f;
+                    // Centered inside IslandRadius = 5.0m (diagonal <= 3.7m) with 4 illuminated clock dials
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Plinth", root, new Vector3(0f, 0.85f, 0f), new Vector3(5.2f, 1.7f, 5.2f), palette.FortBasaltStone);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Shaft", root, new Vector3(0f, 6.8f, 0f), new Vector3(3.4f, 10.4f, 3.4f), facadeMat);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Belfry", root, new Vector3(0f, 12.8f, 0f), new Vector3(4.0f, 2.0f, 4.0f), palette.FortBasaltStone);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_DialFront", root, new Vector3(0f, 10.2f, 1.75f), new Vector3(2.0f, 2.0f, 0.22f), palette.SignYellow);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_DialBack", root, new Vector3(0f, 10.2f, -1.75f), new Vector3(2.0f, 2.0f, 0.22f), palette.SignYellow);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_DialLeft", root, new Vector3(-1.75f, 10.2f, 0f), new Vector3(0.22f, 2.0f, 2.0f), palette.SignYellow);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_DialRight", root, new Vector3(+1.75f, 10.2f, 0f), new Vector3(0.22f, 2.0f, 2.0f), palette.SignYellow);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Clock_Spire", root, new Vector3(0f, 15.1f, 0f), new Vector3(1.6f, 2.6f, 1.6f), palette.SignRed);
+                    signLocalPos = new Vector3(0f, 2.75f, 1.84f);
+                    signWidth = 3.25f;
+                    break;
+
+                case "StatuePedestal":
+                    CreateStaticLocalPrimitive(PrimitiveType.Cylinder, "Statue_BaseStep", root, new Vector3(0f, 0.45f, 0f), new Vector3(5.0f, 0.45f, 5.0f), palette.FortBasaltStone);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Statue_Plinth", root, new Vector3(0f, 2.1f, 0f), new Vector3(3.2f, 2.4f, 3.6f), palette.FacadeConcreteGrey);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Statue_Steed", root, new Vector3(0f, 4.1f, 0.2f), new Vector3(1.1f, 1.4f, 2.6f), palette.FortBasaltStone);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Statue_Rider", root, new Vector3(0f, 5.5f, -0.1f), new Vector3(0.95f, 1.8f, 0.95f), palette.FortBasaltStone);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Statue_SwordBanner", root, new Vector3(0.45f, 6.7f, 0.4f), new Vector3(0.22f, 1.6f, 0.85f), signMat);
+                    signLocalPos = new Vector3(0f, 1.95f, 1.92f);
+                    signWidth = 3.10f;
+                    break;
+
+                case "ChowkMonument":
+                    CreateStaticLocalPrimitive(PrimitiveType.Cylinder, "Chowk_BaseStep", root, new Vector3(0f, 0.45f, 0f), new Vector3(4.6f, 0.45f, 4.6f), palette.FortBasaltStone);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Chowk_Podium", root, new Vector3(0f, 1.6f, 0f), new Vector3(3.0f, 1.6f, 3.0f), facadeMat);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cylinder, "Chowk_Pillar", root, new Vector3(0f, 4.4f, 0f), new Vector3(1.5f, 2.0f, 1.5f), facadeMat);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Chowk_Crown", root, new Vector3(0f, 6.6f, 0f), new Vector3(2.4f, 0.7f, 2.4f), signMat);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cylinder, "Chowk_Finial", root, new Vector3(0f, 7.6f, 0f), new Vector3(0.55f, 0.8f, 0.55f), palette.SignYellow);
+                    signLocalPos = new Vector3(0f, 1.60f, 1.64f);
+                    signWidth = 2.85f;
+                    break;
+
+                case "JunctionArch":
+                    CreateStaticLocalPrimitive(PrimitiveType.Cylinder, "Chhatri_Base", root, new Vector3(0f, 0.40f, 0f), new Vector3(4.2f, 0.40f, 4.2f), palette.FortBasaltStone);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Chhatri_Core", root, new Vector3(0f, 1.45f, 0f), new Vector3(2.8f, 1.3f, 2.8f), facadeMat);
+                    for (int px = -1; px <= 1; px += 2)
+                    {
+                        for (int pz = -1; pz <= 1; pz += 2)
+                        {
+                            CreateStaticLocalPrimitive(PrimitiveType.Cylinder, $"Chhatri_Post_{px}_{pz}", root,
+                                new Vector3(px * 1.05f, 3.4f, pz * 1.05f), new Vector3(0.32f, 1.4f, 0.32f), palette.FacadeCream);
+                        }
+                    }
+                    CreateStaticLocalPrimitive(PrimitiveType.Cube, "Chhatri_Canopy", root, new Vector3(0f, 4.95f, 0f), new Vector3(3.2f, 0.65f, 3.2f), facadeMat);
+                    CreateStaticLocalPrimitive(PrimitiveType.Cylinder, "Chhatri_Dome", root, new Vector3(0f, 5.8f, 0f), new Vector3(1.8f, 0.75f, 1.8f), palette.SignYellow);
+                    signLocalPos = new Vector3(0f, 1.45f, 1.54f);
+                    signWidth = 2.65f;
                     break;
 
                 case "Mall":
@@ -3741,10 +4022,14 @@ namespace KalyanRush.Editor
             TrackCorridorConfigSO corridorConfig,
             BakedSplineAsset baked,
             PaletteSet palette,
+            Transform wallsRoot,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             List<HeroClearZone> heroClearZones,
             List<OpenGroundZone> openGrounds,
             List<JunctionOpening> junctionOpenings,
-            List<SubRoadStub> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.SubRoadMouth> subRoadMouths,
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> buildingClearanceStubs,
             List<NamedOsmPoi> osmPois,
             List<OsmPolygonRecord> osmParks,
             List<OsmPolygonRecord> osmBuildings,
@@ -3752,7 +4037,8 @@ namespace KalyanRush.Editor
             out int signLabelCount,
             out int osmBuildingsBuilt,
             out int multiRingExtruded,
-            out int osmParksRendered)
+            out int osmParksRendered,
+            out int barricadesPlaced)
         {
             GameObject combinedRoot = new GameObject("KalyanCorridor_Combined");
             combinedRoot.isStatic = true;
@@ -3761,30 +4047,31 @@ namespace KalyanRush.Editor
             signLabelsRoot.transform.SetParent(combinedRoot.transform, false);
             signLabelsRoot.isStatic = true;
 
-            Dictionary<Material, List<CombineInstance>> buckets = new Dictionary<Material, List<CombineInstance>>(12);
+            Dictionary<Material, List<CombineInstance>> buckets = new Dictionary<Material, List<CombineInstance>>(16);
             List<Mesh> tempMeshes = new List<Mesh>(2048);
 
-            AddJunctionBarricadesToBuckets(junctionOpenings, palette, buckets, tempMeshes);
-            AddStreetlightsToBuckets(baked, palette, buckets, tempMeshes);
+            barricadesPlaced = KalyanRoadAndChowkBuilder.AddCrosswalksBarricadesAndWalls(
+                subRoadMouths, wallsRoot, palette.RoadVisuals, palette.ShopShutterDark, buckets, tempMeshes, chowks);
+            AddStreetlightsToBuckets(baked, chowks, palette, buckets, tempMeshes);
 
             List<PlotSignCandidate> signCandidates = new List<PlotSignCandidate>(128);
             List<Vector4> placedBounds = new List<Vector4>(1024);
 
             // Render "leisure": "park" polygons flat green at Y = 0.02m (zero collider, Static)
-            osmParksRendered = AddOsmParksToBuckets(osmParks, baked, subRoadStubs, palette, buckets, tempMeshes);
+            osmParksRendered = AddOsmParksToBuckets(osmParks, baked, buildingClearanceStubs, chowks, palette, buckets, tempMeshes);
 
             // Extrude OSM Polygon buildings (outer ring coordinates[0] only -> safe for multi-ring courtyard relations)
             osmBuildingsBuilt = AddOsmBuildingsToBuckets(
-                osmBuildings, baked, subRoadStubs, heroClearZones, openGrounds,
+                osmBuildings, baked, buildingClearanceStubs, chowks, heroClearZones, openGrounds,
                 palette, placedBounds, buckets, tempMeshes, out multiRingExtruded);
 
             int mainPlots = AddRoadAlignedStreetPlotsToBuckets(
-                corridorConfig, baked, palette, heroClearZones, openGrounds,
-                junctionOpenings, subRoadStubs, osmPois, placedBounds,
+                corridorConfig, baked, palette, chowks, heroClearZones, openGrounds,
+                junctionOpenings, buildingClearanceStubs, osmPois, placedBounds,
                 buckets, tempMeshes, signCandidates);
 
             int subPlots = AddSubRoadFlankingBuildingsToBuckets(
-                baked, palette, heroClearZones, openGrounds, subRoadStubs,
+                baked, palette, chowks, heroClearZones, openGrounds, subRoadStubs,
                 placedBounds, buckets, tempMeshes);
 
             signLabelCount = PlaceRoadSignLabels(signCandidates, signLabelsRoot.transform, palette);
@@ -3796,7 +4083,8 @@ namespace KalyanRush.Editor
         private static int AddOsmParksToBuckets(
             List<OsmPolygonRecord> osmParks,
             BakedSplineAsset baked,
-            List<SubRoadStub> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             PaletteSet palette,
             Dictionary<Material, List<CombineInstance>> buckets,
             List<Mesh> tempMeshes)
@@ -3809,7 +4097,7 @@ namespace KalyanRush.Editor
             for (int i = 0; i < osmParks.Count; i++)
             {
                 OsmPolygonRecord park = osmParks[i];
-                if (!IsOsmPolygonClear(park, baked, subRoadStubs, null, null, false, out _)) continue;
+                if (!IsOsmPolygonClear(park, baked, subRoadStubs, chowks, null, null, false, out _)) continue;
 
                 Mesh pad = BuildOsmFlatPadMesh(park.OuterRingXZ, 0.02f, triScratch);
                 if (pad == null) continue;
@@ -3824,7 +4112,8 @@ namespace KalyanRush.Editor
         private static int AddOsmBuildingsToBuckets(
             List<OsmPolygonRecord> osmBuildings,
             BakedSplineAsset baked,
-            List<SubRoadStub> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             List<HeroClearZone> heroClearZones,
             List<OpenGroundZone> openGrounds,
             PaletteSet palette,
@@ -3843,7 +4132,7 @@ namespace KalyanRush.Editor
             for (int i = 0; i < osmBuildings.Count; i++)
             {
                 OsmPolygonRecord poly = osmBuildings[i];
-                if (!IsOsmPolygonClear(poly, baked, subRoadStubs, heroClearZones, openGrounds, true, out float minRoadDist))
+                if (!IsOsmPolygonClear(poly, baked, subRoadStubs, chowks, heroClearZones, openGrounds, true, out float minRoadDist))
                 {
                     continue;
                 }
@@ -3873,7 +4162,8 @@ namespace KalyanRush.Editor
         private static bool IsOsmPolygonClear(
             OsmPolygonRecord poly,
             BakedSplineAsset baked,
-            List<SubRoadStub> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             List<HeroClearZone> heroClearZones,
             List<OpenGroundZone> openGrounds,
             bool checkOpenGrounds,
@@ -3911,10 +4201,14 @@ namespace KalyanRush.Editor
             Vector3[] samples = baked.Positions;
             Vector3[] rights = baked.RightVectors;
 
-            // Validate centroid + all vertices + edge midpoints against main roadway/footpath & sub-road ribbons
+            // Validate centroid + all vertices + edge midpoints against main roadway/footpath, Chowks, & sub-road ribbons
             for (int v = -1; v < pts.Count; v++)
             {
                 Vector2 testPt = v < 0 ? poly.CenterXZ : pts[v];
+                if (KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(testPt, chowks, KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin))
+                {
+                    return false;
+                }
                 if (!IsPointClearOfRoadAndSubRoads(testPt, baked, samples, rights, subRoadStubs))
                 {
                     return false;
@@ -3924,6 +4218,10 @@ namespace KalyanRush.Editor
                 {
                     Vector2 nextPt = pts[(v + 1) % pts.Count];
                     Vector2 midPt = (testPt + nextPt) * 0.5f;
+                    if (KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(midPt, chowks, KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin))
+                    {
+                        return false;
+                    }
                     if (!IsPointClearOfRoadAndSubRoads(midPt, baked, samples, rights, subRoadStubs))
                     {
                         return false;
@@ -3939,7 +4237,7 @@ namespace KalyanRush.Editor
             BakedSplineAsset baked,
             Vector3[] samples,
             Vector3[] rights,
-            List<SubRoadStub> subRoadStubs)
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> subRoadStubs)
         {
             for (int s = 0; s < samples.Length; s += 2)
             {
@@ -3959,8 +4257,8 @@ namespace KalyanRush.Editor
             {
                 for (int s = 0; s < subRoadStubs.Count; s++)
                 {
-                    SubRoadStub stub = subRoadStubs[s];
-                    float minSubSq = (stub.Width * 0.5f + 1.6f) * (stub.Width * 0.5f + 1.6f);
+                    KalyanRoadAndChowkBuilder.SubRoadStubData stub = subRoadStubs[s];
+                    float minSubSq = (stub.Width * 0.5f + 1.8f) * (stub.Width * 0.5f + 1.8f);
                     List<Vector3> sPts = stub.Points3D;
                     for (int k = 0; k < sPts.Count - 1; k++)
                     {
@@ -4071,67 +4369,9 @@ namespace KalyanRush.Editor
             return m;
         }
 
-        private static void AddJunctionBarricadesToBuckets(
-            List<JunctionOpening> openings,
-            PaletteSet palette,
-            Dictionary<Material, List<CombineInstance>> buckets,
-            List<Mesh> tempMeshes)
-        {
-            if (openings == null || openings.Count == 0) return;
-
-            for (int i = 0; i < openings.Count; i++)
-            {
-                JunctionOpening op = openings[i];
-                if (op.SubRoadWidth < 6.0f) continue;
-
-                // TrackWall thickness = 1.0m (outer face at RoadHalfWidth + 1.0m); spawn 1.5m into side street behind TrackWall
-                float lateralOffset = op.RoadHalfWidth + TrackWallThicknessMeters + 1.5f;
-                Vector3 roadSideVec = new Vector3(op.RoadRightXZ.x * op.Side, 0f, op.RoadRightXZ.y * op.Side);
-                Vector3 anchorPos = new Vector3(
-                    op.RoadPos.x + roadSideVec.x * lateralOffset,
-                    op.RoadPos.y,
-                    op.RoadPos.z + roadSideVec.z * lateralOffset);
-
-                Vector3 faceRoad = -roadSideVec.normalized;
-                Quaternion rot = Quaternion.LookRotation(faceRoad, Vector3.up);
-
-                float barWidth = Mathf.Clamp(op.SubRoadWidth * 0.82f, 4.4f, 9.2f);
-                int stripes = Mathf.Max(4, Mathf.RoundToInt(barWidth / 1.15f));
-                float segW = barWidth / stripes;
-
-                AddLocalBoxToBucket(buckets, tempMeshes, anchorPos, rot,
-                    new Vector3(-barWidth * 0.42f, 0.55f, 0f), new Vector3(0.18f, 1.10f, 0.24f), palette.ShopShutterDark);
-                AddLocalBoxToBucket(buckets, tempMeshes, anchorPos, rot,
-                    new Vector3(+barWidth * 0.42f, 0.55f, 0f), new Vector3(0.18f, 1.10f, 0.24f), palette.ShopShutterDark);
-
-                for (int s = 0; s < stripes; s++)
-                {
-                    float lx = -barWidth * 0.5f + (s + 0.5f) * segW;
-                    Material stripeMat = (s % 2 == 0) ? palette.SignYellow : palette.ShopShutterDark;
-                    AddLocalBoxToBucket(buckets, tempMeshes, anchorPos, rot,
-                        new Vector3(lx, 0.92f, 0f), new Vector3(segW * 0.98f, 0.34f, 0.16f), stripeMat);
-                    AddLocalBoxToBucket(buckets, tempMeshes, anchorPos, rot,
-                        new Vector3(lx, 0.42f, 0f), new Vector3(segW * 0.98f, 0.26f, 0.14f), stripeMat);
-                }
-
-                Vector3 mainTan3 = new Vector3(op.RoadTangentXZ.x, 0f, op.RoadTangentXZ.y);
-                float signSign = Vector3.Dot(mainTan3, rot * Vector3.right) >= 0f ? 1f : -1f;
-
-                AddLocalBoxToBucket(buckets, tempMeshes, anchorPos, rot,
-                    new Vector3(0f, 1.65f, 0.04f), new Vector3(2.4f, 0.92f, 0.14f), palette.SignRed);
-
-                Vector3 chevCenter = anchorPos + rot * new Vector3(0f, 1.65f, 0.13f);
-                Quaternion topBarRot = rot * Quaternion.Euler(0f, 0f, signSign > 0f ? -32f : 32f);
-                Quaternion botBarRot = rot * Quaternion.Euler(0f, 0f, signSign > 0f ? 32f : -32f);
-                AddCombineMesh(buckets, tempMeshes, palette.SignYellow,
-                    BuildTransformedBoxMesh(chevCenter + Vector3.up * 0.15f, topBarRot, new Vector3(0.85f, 0.18f, 0.08f)));
-                AddCombineMesh(buckets, tempMeshes, palette.SignYellow,
-                    BuildTransformedBoxMesh(chevCenter - Vector3.up * 0.15f, botBarRot, new Vector3(0.85f, 0.18f, 0.08f)));
-            }
-        }
-
         private static void AddStreetlightsToBuckets(
             BakedSplineAsset baked,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             PaletteSet palette,
             Dictionary<Material, List<CombineInstance>> buckets,
             List<Mesh> tempMeshes)
@@ -4142,6 +4382,13 @@ namespace KalyanRush.Editor
             for (float d = 18.0f; d < totalLen - 12.0f; d += StreetlightSpacing)
             {
                 baked.EvaluateCorridorAtDistance(d, out Vector3 pos, out Vector3 tan, out Vector3 right, out float leftW, out float rightW, out float divW, out _);
+                if (pos.y < SubRoadFlyoverThresholdY &&
+                    KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(new Vector2(pos.x, pos.z), chowks, 2.5f))
+                {
+                    poleIdx++;
+                    continue;
+                }
+
                 Vector3 flatTan = new Vector3(tan.x, 0f, tan.z).normalized;
                 Quaternion rot = Quaternion.LookRotation(flatTan, Vector3.up);
 
@@ -4173,10 +4420,11 @@ namespace KalyanRush.Editor
             TrackCorridorConfigSO config,
             BakedSplineAsset baked,
             PaletteSet palette,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             List<HeroClearZone> heroClearZones,
             List<OpenGroundZone> openGrounds,
             List<JunctionOpening> junctionOpenings,
-            List<SubRoadStub> subRoadStubs,
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> subRoadStubs,
             List<NamedOsmPoi> osmPois,
             List<Vector4> placedBounds,
             Dictionary<Material, List<CombineInstance>> buckets,
@@ -4229,6 +4477,7 @@ namespace KalyanRush.Editor
                     Quaternion plotRot = Quaternion.LookRotation(toRoad, Vector3.up);
                     float plotRadius = Mathf.Max(frontageW, depthZ) * 0.55f;
 
+                    if (KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(plotXZ, chowks, KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin + plotRadius)) continue;
                     if (OverlapsHeroZone(d, side, plotXZ, plotRadius, totalLen, heroClearZones)) continue;
                     if (OverlapsOpenGround(plotXZ, plotRadius, openGrounds)) continue;
                     if (IsInsideJunctionOpening(d, side, totalLen, junctionOpenings, frontageW * 0.5f + 1.5f)) continue;
@@ -4309,9 +4558,10 @@ namespace KalyanRush.Editor
         private static int AddSubRoadFlankingBuildingsToBuckets(
             BakedSplineAsset baked,
             PaletteSet palette,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks,
             List<HeroClearZone> heroClearZones,
             List<OpenGroundZone> openGrounds,
-            List<SubRoadStub> stubs,
+            List<KalyanRoadAndChowkBuilder.SubRoadStubData> stubs,
             List<Vector4> placedBounds,
             Dictionary<Material, List<CombineInstance>> buckets,
             List<Mesh> tempMeshes)
@@ -4323,7 +4573,7 @@ namespace KalyanRush.Editor
 
             for (int s = 0; s < stubs.Count; s++)
             {
-                SubRoadStub stub = stubs[s];
+                KalyanRoadAndChowkBuilder.SubRoadStubData stub = stubs[s];
                 if (stub.Width < 8.0f || stub.Points3D.Count < 2) continue;
 
                 float accum = 0f;
@@ -4364,6 +4614,7 @@ namespace KalyanRush.Editor
                                 Quaternion plotRot = Quaternion.LookRotation(-right * side, Vector3.up);
                                 float radCheck = Mathf.Max(frontageW, depthZ) * 0.55f;
 
+                                if (KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(plotXZ, chowks, KalyanRoadAndChowkBuilder.ChowkBuildingClearMargin + radCheck)) continue;
                                 if (!IsFootprintClearOfAllRoadCurves(plotCenter, plotRot, frontageW, depthZ, baked)) continue;
                                 if (!IsPlotClearOfSubRoads(plotCenter, plotRot, frontageW, depthZ, stubs)) continue;
                                 if (OverlapsHeroZone(nearMainIdx * BakedSplineAsset.SampleIntervalMeters, side, plotXZ, radCheck, baked.TotalLength, heroClearZones)) continue;
@@ -4581,7 +4832,9 @@ namespace KalyanRush.Editor
             }
         }
 
-        public static void WireAndSnapPlayerScootyAndCamera(BakedSplineAsset baked)
+        public static void WireAndSnapPlayerScootyAndCamera(
+            BakedSplineAsset baked,
+            List<KalyanRoadAndChowkBuilder.ResolvedChowk> chowks = null)
         {
             ScootyMotor motor = UnityEngine.Object.FindFirstObjectByType<ScootyMotor>(FindObjectsInactive.Include);
             if (motor == null)
@@ -4589,10 +4842,29 @@ namespace KalyanRush.Editor
                 throw new InvalidOperationException("No ScootyMotor found in 02_KalyanLoop.unity.");
             }
 
-            // Spawn centered inside the Left Carriageway (Lane 1, clear of variable center divider) at Durgadi Circle
-            baked.EvaluateTrafficLane(0f, 1, out Vector3 lanePos, out Vector3 tangent);
+            // Spawn on TrackRoad at Durgadi Circle (t = 0) in Left Carriageway outside the circular Durgadi Statue Island
+            baked.EvaluateCorridorAtDistance(0f, out Vector3 center0, out Vector3 tangent, out Vector3 right, out float leftW, out _, out float divW, out _);
             Vector3 flatFwd = new Vector3(tangent.x, 0f, tangent.z);
             flatFwd = flatFwd.sqrMagnitude > 0.0001f ? flatFwd.normalized : Vector3.forward;
+
+            float lateralOffset = -(divW * 0.5f + leftW * 0.5f);
+            Vector3 lanePos = center0 + right * lateralOffset;
+
+            if (chowks != null && chowks.Count > 0)
+            {
+                Vector2 laneXZ = new Vector2(lanePos.x, lanePos.z);
+                if (KalyanRoadAndChowkBuilder.IsPointInsideAnyChowk(laneXZ, chowks, 0f, out KalyanRoadAndChowkBuilder.ResolvedChowk ch))
+                {
+                    float minClearRadius = Mathf.Min(ch.PlazaRadius - 2.5f, ch.IslandRadius + 3.2f);
+                    float distFromChowk = Vector2.Distance(laneXZ, ch.CenterXZ);
+                    if (distFromChowk < minClearRadius)
+                    {
+                        Vector2 leftDir = new Vector2(-right.x, -right.z).normalized;
+                        Vector2 safeXZ = ch.CenterXZ + leftDir * minClearRadius;
+                        lanePos = new Vector3(safeXZ.x, center0.y, safeXZ.y);
+                    }
+                }
+            }
 
             Quaternion startRot = Quaternion.LookRotation(flatFwd, Vector3.up);
             Vector3 scootyPos = lanePos + Vector3.up * 0.65f;
@@ -4674,7 +4946,7 @@ namespace KalyanRush.Editor
             viewSo.FindProperty("_chaseCamera").objectReferenceValue = mainCam;
             viewSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(scootyView);
-            AssertNoMissingSerializedRefs(scootyView, Array.Empty<string>());
+            AssertNoMissingSerializedRefs(scootyView, new[] { "_steeringPivot", "_frontWheel", "_rearWheel" });
 
             SerializedObject hudSo = new SerializedObject(debugHud);
             hudSo.FindProperty("_simulationRunner").objectReferenceValue = runner;
@@ -4809,7 +5081,7 @@ namespace KalyanRush.Editor
         }
 
         private static bool IsPlotClearOfSubRoads(
-            Vector3 center, Quaternion rot, float widthX, float depthZ, List<SubRoadStub> stubs)
+            Vector3 center, Quaternion rot, float widthX, float depthZ, List<KalyanRoadAndChowkBuilder.SubRoadStubData> stubs)
         {
             if (stubs == null || stubs.Count == 0) return true;
             Vector3 rx = rot * Vector3.right * (widthX * 0.48f);
@@ -4825,7 +5097,7 @@ namespace KalyanRush.Editor
 
             for (int s = 0; s < stubs.Count; s++)
             {
-                SubRoadStub stub = stubs[s];
+                KalyanRoadAndChowkBuilder.SubRoadStubData stub = stubs[s];
                 float minClearSq = (stub.Width * 0.5f + SubRoadBuildingClearance) * (stub.Width * 0.5f + SubRoadBuildingClearance);
                 List<Vector3> pts = stub.Points3D;
                 for (int k = 0; k < pts.Count - 1; k++)

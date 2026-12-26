@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68a0c30b29029134ab1447efda756895, type: 3}
+  m_Name: UIThemeConfig
+  m_EditorClassIdentifier: KalyanRush.Presentation::KalyanRush.Presentation.UIThemeConfigSO
+  _electricCyan: {r: 0, g: 0.8980392, b: 1, a: 1}
+  _fieryOrange: {r: 1, g: 0.41960785, b: 0.101960786, a: 1}
+  _metallicGold: {r: 0.9607843, g: 0.72156864, b: 0.18039216, a: 1}
+  _warmSandCream: {r: 0.9019608, g: 0.8352941, b: 0.72156864, a: 1}
+  _darkCharcoal: {r: 0.1764706, g: 0.19607843, b: 0.22745098, a: 1}
+  _glassPanelFill: {r: 0.1764706, g: 0.19607843, b: 0.22745098, a: 0.8}
+  _glassBackdropFill: {r: 0.08627451, g: 0.101960786, b: 0.1254902, a: 0.72156864}
+  _selectedCyanFill: {r: 0, g: 0.8980392, b: 1, a: 0.25882354}
+  _disabledSlateFill: {r: 0.1764706, g: 0.19607843, b: 0.22745098, a: 0.4509804}
+  _exo2BoldFont: {fileID: 11400000, guid: 006ec6e9b922ea146809f675160a2283, type: 2}
+  _exo2ItalicFont: {fileID: 11400000, guid: be621e4825128c547aecd64d81268ecb, type: 2}
+  _chakraPetchBoldFont: {fileID: 11400000, guid: 3f2d8dc650600ed4bae953c11efc7bf8, type: 2}
+  _chakraPetchMediumFont: {fileID: 11400000, guid: 0210d9da2666a93489bdc8a562504e24, type: 2}
+  _angledPanelCyan: {fileID: 21300000, guid: b19650da7ac6dda45a9e53c375b9b2bf, type: 3}
+  _angledPanelGold: {fileID: 21300000, guid: b97775df33464e749850bd5daad87643, type: 3}
+  _angledPanelOrange: {fileID: 21300000, guid: 8e3566131d3ce8641b7a8f226890e099, type: 3}
+  _angledPanelNeutral: {fileID: 21300000, guid: 8409d7e4e09edce47a028f3b2bd5e6ee, type: 3}
+  _angledPillSelectedCyan: {fileID: 21300000, guid: a3429bd0f89d97d46a177c7ffbc80f6c, type: 3}
+  _buttonPrimaryGold: {fileID: 21300000, guid: a7e696430d6f4e44387383150d679bf4, type: 3}
+  _buttonSecondaryCyan: {fileID: 21300000, guid: d93c913e70ebd5540a74995fc11db772, type: 3}
+  _speedGaugeDialBacking: {fileID: 21300000, guid: 59018202b58db5a4a8257b420277c9ec, type: 3}
+  _speedGaugeArcFill: {fileID: 21300000, guid: 8096699ee5839474f92c365b9a8b5a21, type: 3}
+  _minimapCyanRing: {fileID: 21300000, guid: 736a6639b690eab48b00865a63b10928, type: 3}
+  _barTrackDarkGlass: {fileID: 21300000, guid: 5724ca9eee5801642b565b6391973b4c, type: 3}
+  _barFillWhite: {fileID: 21300000, guid: 77b6c3f58d84c714f86bc8426f225807, type: 3}

@@ -502,6 +502,10 @@ namespace KalyanRush.Editor
                 colGo.transform.rotation = rot;
                 var box = colGo.AddComponent<BoxCollider>();
                 box.size = scale;
+                if (layer == LayerMask.NameToLayer("TrackWall"))
+                {
+                    box.sharedMaterial = KalyanColliderFixer.GetOrCreateLowFrictionWallMaterial();
+                }
             }
         }
 

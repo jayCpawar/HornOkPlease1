@@ -19,6 +19,9 @@ MonoBehaviour:
   _turnRateDeg: 115
   _driftTurnMultiplier: 1.45
   _driftSlipFactor: 0.35
+  _driftSpeedCapRatio: 0.8
+  _driftSpeedScrubRate: 16
+  _minDriftSpeedKmh: 35
   _boostMultiplier: 1.55
   _boostDuration: 2.2
   _boostDrainRate: 0.45
@@ -26,3 +29,10 @@ MonoBehaviour:
   _suspensionStiffness: 160
   _suspensionDamping: 20
   _maxLeanAngle: 28
+  _wipeoutImpactSpeedKmh: 105
+  _grazingAngleMaxDeg: 30
+  _bearableSpeedLossRatio: 0.2
+  _wipeoutDurationSeconds: 0.85
+  _respawnGhostSeconds: 1.5
+  _respawnPullbackMeters: 8
+  _respawnLaunchSpeedKmh: 30

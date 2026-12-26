@@ -1,0 +1,19 @@
+<linker>
+    <!-- Project assemblies -->
+    <assembly fullname="KalyanRush.Networking" preserve="all" />
+    <assembly fullname="KalyanRush.Core" preserve="all" />
+    <assembly fullname="KalyanRush.Simulation" preserve="all" />
+    <assembly fullname="KalyanRush.Presentation" preserve="all" />
+
+    <!-- Unity Netcode for GameObjects & Transport -->
+    <assembly fullname="Unity.Netcode.Runtime" preserve="all" />
+    <assembly fullname="Unity.Networking.Transport" preserve="all" />
+
+    <!-- Unity Gaming Services (Multiplayer, Authentication, Core) -->
+    <assembly fullname="Unity.Services.Multiplayer" preserve="all" />
+    <assembly fullname="Unity.Services.Authentication" preserve="all" />
+    <assembly fullname="Unity.Services.Core" preserve="all" />
+
+    <!-- JSON Serialization -->
+    <assembly fullname="Newtonsoft.Json" preserve="all" />
+</linker>
